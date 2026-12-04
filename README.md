@@ -6,6 +6,8 @@ Aplikasi Android ringan untuk menonton YouTube **tanpa iklan**, berbasis WebView
 - Blokir iklan: domain iklan diblokir di level jaringan, iklan video otomatis di-skip, banner/iklan feed disembunyikan
 - Putar di latar: video tetap jalan saat aplikasi diminimize (tombol Back tidak menutup aplikasi)
 - Fullscreen landscape + Picture-in-Picture (saat fullscreen lalu tekan Home)
+- **Tema**: Putih, Gelap, Hitam, dan *Glasses Blur Water* (kaca transparan + blur nuansa air)
+- **Pengaturan**: tombol ⚙ melayang di tepi layar (bisa digeser) untuk on/off tiap fitur: blokir iklan jaringan, skip iklan video, sembunyikan banner, bersihkan data iklan, putar di latar, Picture-in-Picture, Back = minimize
 - Login akun Google (riwayat, langganan, playlist tetap ada)
 - Buka link YouTube / youtu.be dan "Bagikan" dari aplikasi lain langsung ke JefzYT
 
@@ -25,4 +27,6 @@ Kalau repo publik dan ingin lebih aman, buat keystore sendiri lalu isi secrets d
 Workflow otomatis memakai secrets jika ada.
 
 ## Catatan
+Workflow tidak lagi memakai `android-actions/setup-android` (gagal: *Failed to find package 'tools'*); SDK bawaan runner ubuntu-latest dipakai langsung.
+
 YouTube sering mengubah situsnya; kalau ada iklan baru yang lolos, update selector di `app/src/main/assets/adblock.js` atau daftar di `AdBlocker.java`, lalu push — APK baru otomatis dirilis.
