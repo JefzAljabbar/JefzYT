@@ -24,7 +24,7 @@ import okhttp3.RequestBody;
 public final class Net extends Downloader {
     public static final String UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0";
     private static Net inst;
-    private final OkHttpClient client = new OkHttpClient();
+    public static final OkHttpClient CLIENT = new OkHttpClient();
 
     public static synchronized void init() {
         if (inst == null) { inst = new Net(); NewPipe.init(inst); }
@@ -41,17 +41,19 @@ public final class Net extends Downloader {
             b.removeHeader(e.getKey());
             for (String v : e.getValue()) b.addHeader(e.getKey(), v);
         }
-        okhttp3.Response res = client.newCall(b.build()).execute();
+        okhttp3.Response res = CLIENT.newCall(b.build()).execute();
         if (res.code() == 429) { res.close(); throw new ReCaptchaException("captcha", r.url()); }
         String text = res.body() != null ? res.body().string() : "";
         return new Response(res.code(), res.message(), res.headers().toMultimap(), text, res.request().url().toString());
     }
 
-    /** Window tembus penuh; di Android 12+ latar di belakang jadi blur (kaca buram). */
-    public static void glass(Activity a) {
-        Window w = a.getWindow();
-        w.setBackgroundDrawable(new ColorDrawable(0x5504182A));
-        if (Build.VERSION.SDK_INT >= 31) w.setBackgroundBlurRadius(70);
+    /** Latar air beranimasi di belakang konten. */
+    public static android.view.View wrap(Activity a, android.view.View content) {
+        a.getWindow().setBackgroundDrawable(new ColorDrawable(0xFF04121F));
+        android.widget.FrameLayout f = new android.widget.FrameLayout(a);
+        f.addView(new WaterView(a), new android.widget.FrameLayout.LayoutParams(-1, -1));
+        f.addView(content, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        return f;
     }
 
     public static GradientDrawable pane(float dp, float density) {

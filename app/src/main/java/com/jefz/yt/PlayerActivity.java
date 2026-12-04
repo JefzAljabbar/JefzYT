@@ -30,7 +30,7 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        Net.init(); Net.glass(this);
+        Net.init();
         float d = getResources().getDisplayMetrics().density;
 
         LinearLayout root = new LinearLayout(this);
@@ -48,7 +48,7 @@ public class PlayerActivity extends Activity {
         lp.setMargins((int) (12 * d), (int) (12 * d), (int) (12 * d), 0);
         title.setBackground(Net.pane(18, d));
         root.addView(title, lp);
-        setContentView(root);
+        setContentView(Net.wrap(this, root));
 
         String url = null;
         if (getIntent().getData() != null) url = getIntent().getData().toString();
