@@ -10,8 +10,6 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
 
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ServiceList;
@@ -83,28 +81,7 @@ public class MainActivity extends Activity {
             public int getCount() { return items.size(); }
             public Object getItem(int i) { return items.get(i); }
             public long getItemId(int i) { return i; }
-            public View getView(int i, View cv, ViewGroup p) {
-                Video it = items.get(i);
-                LinearLayout card = new LinearLayout(MainActivity.this);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setPadding(dp(8), dp(8), dp(8), dp(8));
-                card.setBackground(Net.pane(18, d));
-                ImageView iv = new ImageView(MainActivity.this);
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                int w = getResources().getDisplayMetrics().widthPixels - dp(56);
-                card.addView(iv, new LinearLayout.LayoutParams(-1, w * 9 / 16));
-                if (!it.thumb.isEmpty())
-                    Glide.with(MainActivity.this).load(it.thumb).transform(new RoundedCorners(dp(12))).into(iv);
-                TextView t = new TextView(MainActivity.this);
-                t.setText(it.title); t.setTextColor(0xFFFFFFFF); t.setTextSize(15);
-                t.setMaxLines(2); t.setPadding(dp(4), dp(8), dp(4), 0);
-                card.addView(t);
-                TextView s = new TextView(MainActivity.this);
-                s.setText(it.channel); s.setTextColor(0xFFBCD6E8); s.setTextSize(12);
-                s.setPadding(dp(4), dp(2), dp(4), 0);
-                card.addView(s);
-                return card;
-            }
+            public View getView(int i, View cv, ViewGroup p) { return Cards.card(MainActivity.this, items.get(i), d); }
         };
         lv.setAdapter(adapter);
         lv.setOnItemClickListener((p, v, i, id) ->
@@ -135,23 +112,21 @@ public class MainActivity extends Activity {
             SearchInfo si = SearchInfo.getInfo(ServiceList.YouTube, ServiceList.YouTube.getSearchQHFactory().fromQuery(query));
             List<Video> r = new ArrayList<>();
             for (InfoItem i : si.getRelatedItems()) if (i instanceof StreamInfoItem) {
-                StreamInfoItem s = (StreamInfoItem) i;
-                String th = s.getThumbnails().isEmpty() ? "" : s.getThumbnails().get(s.getThumbnails().size() - 1).getUrl();
-                r.add(new Video(s.getUrl().replaceAll(".*v=", ""), s.getName(), s.getUploaderName(), th));
+                r.add(Cards.from((StreamInfoItem) i));
             }
             return r;
         });
     }
 
-    private interface Job { List<Video> go() throws Exception; }
+    private interface Job { List<Video> go() throws Throwable; }
 
     private void run(final Job j) {
         new Thread(() -> {
             try {
                 final List<Video> r = j.go();
                 runOnUiThread(() -> { items.clear(); items.addAll(r); adapter.notifyDataSetChanged(); });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Gagal memuat: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            } catch (Throwable e) {
+                runOnUiThread(() -> Toast.makeText(this, "Gagal memuat: " + e, Toast.LENGTH_LONG).show());
             }
         }).start();
     }
