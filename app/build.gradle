@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+def vCode = project.hasProperty('versionCode') ? project.property('versionCode').toInteger() : 1
+def vName = project.hasProperty('versionName') ? project.property('versionName') : '1.0.0'
+
+android {
+    namespace 'com.jefz.yt'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.jefz.yt'
+        minSdk 24
+        targetSdk 34
+        versionCode vCode
+        versionName vName
+    }
+
+    signingConfigs {
+        release {
+            def store = System.getenv('SIGN_STORE') ?: "${rootDir}/keystore/jefzyt.jks"
+            storeFile file(store)
+            storePassword System.getenv('SIGN_STORE_PASS') ?: 'jefzyt123'
+            keyAlias System.getenv('SIGN_ALIAS') ?: 'jefzyt'
+            keyPassword System.getenv('SIGN_KEY_PASS') ?: 'jefzyt123'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
