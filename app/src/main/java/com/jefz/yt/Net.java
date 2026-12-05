@@ -48,10 +48,6 @@ public final class Net extends Downloader {
             // pakai sesi login supaya tidak diblokir "Sign in to confirm you're not a bot"
             String ck = Auth.cookie(ctx);
             b.header("Cookie", ck);
-            if (url.contains("youtube.com")) {
-                b.header("X-Goog-AuthUser", "0").header("X-Origin", "https://www.youtube.com");
-                try { b.header("Authorization", Auth.sapisidHash(ck)); } catch (Exception ignored) { }
-            }
         }
         okhttp3.Response res = CLIENT.newCall(b.build()).execute();
         if (res.code() == 429) { res.close(); throw new ReCaptchaException("captcha", r.url()); }
