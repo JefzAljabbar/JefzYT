@@ -105,7 +105,7 @@ public class ListActivity extends Activity {
         switch (type) {
             case "history": fl.load(tk -> Auth.pageOf(Store.list(this, "history"), null)); break;
             case "downloads": fl.load(tk -> Auth.pageOf(Store.list(this, "downloads"), null)); break;
-            case "browse": fl.load(FeedList.browse(this, id, null)); break;
+            case "browse": fl.load(FeedList.browse(this, id, null), "browse:" + id); break;
             default: {   // playlist / mix
                 final String pid = id;
                 if (pid.startsWith("RD")) {
@@ -115,7 +115,7 @@ public class ListActivity extends Activity {
                         if (vid != null) ex.put("videoId", vid);
                         return Auth.page(this, "next", ex);
                     }));
-                } else fl.load(FeedList.browse(this, "VL" + pid, null));
+                } else fl.load(FeedList.browse(this, "VL" + pid, null), "pl:" + pid);
             }
         }
     }

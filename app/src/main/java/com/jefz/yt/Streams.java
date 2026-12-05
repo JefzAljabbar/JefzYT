@@ -21,6 +21,27 @@ import java.util.*;
 final class Streams {
     private Streams() { }
 
+    private static final LinkedHashMap<String, Object[]> IC = new LinkedHashMap<>();
+
+    /** StreamInfo dengan cache 10 menit (putar ulang / video berikutnya jadi instan). */
+    static StreamInfo info(String url) throws Exception {
+        synchronized (IC) {
+            Object[] e = IC.get(url);
+            if (e != null && System.currentTimeMillis() - (Long) e[0] < 600_000) return (StreamInfo) e[1];
+        }
+        StreamInfo si = StreamInfo.getInfo(url);
+        synchronized (IC) {
+            IC.put(url, new Object[]{System.currentTimeMillis(), si});
+            while (IC.size() > 16) IC.remove(IC.keySet().iterator().next());
+        }
+        return si;
+    }
+
+    static void prefetch(final String url) {
+        synchronized (IC) { if (IC.containsKey(url)) return; }
+        new Thread(() -> { try { info(url); } catch (Throwable ignored) { } }).start();
+    }
+
     static TreeSet<Integer> heights(StreamInfo si) {
         TreeSet<Integer> hs = new TreeSet<>(Collections.reverseOrder());
         for (VideoStream s : si.getVideoOnlyStreams()) if (s.getHeight() <= 1080) hs.add(s.getHeight());

@@ -25,7 +25,16 @@ public final class Net extends Downloader {
     public static final String UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0";
     public static android.content.Context ctx;
     private static Net inst;
-    public static final OkHttpClient CLIENT = new OkHttpClient.Builder().proxySelector(TrojanProxy.SELECTOR).build();
+    public static final OkHttpClient CLIENT = build();
+
+    private static OkHttpClient build() {
+        okhttp3.Dispatcher dp = new okhttp3.Dispatcher();
+        dp.setMaxRequests(64); dp.setMaxRequestsPerHost(16);
+        return new OkHttpClient.Builder().proxySelector(TrojanProxy.SELECTOR).dispatcher(dp)
+                .connectionPool(new okhttp3.ConnectionPool(12, 5, java.util.concurrent.TimeUnit.MINUTES))
+                .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build();
+    }
 
     public static synchronized void init() {
         if (inst == null) { inst = new Net(); NewPipe.init(inst); }

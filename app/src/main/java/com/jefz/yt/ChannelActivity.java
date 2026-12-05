@@ -81,6 +81,8 @@ public class ChannelActivity extends Activity {
         root.addView(hs, new LinearLayout.LayoutParams(-1, -2));
 
         fl = new FeedList(this, d);
+        fl.rows = true;
+        fl.lv.setDividerHeight(Math.round(4 * d));
         fl.lv.setPadding(0, p, 0, p);
         fl.onPage = (pg, first) -> {
             if (pg.title != null && !pg.title.isEmpty()) name.setText(pg.title);
@@ -101,7 +103,7 @@ public class ChannelActivity extends Activity {
             tabViews[k].setBackground(Net.pane(20, d));
             tabViews[k].setAlpha(k == i ? 1f : 0.6f);
         }
-        fl.load(FeedList.browse(this, channelId, PARAMS[i]));
+        fl.load(FeedList.browse(this, channelId, PARAMS[i]), "ch:" + channelId + ":" + i);
     }
 
     private void setSubStyle() {

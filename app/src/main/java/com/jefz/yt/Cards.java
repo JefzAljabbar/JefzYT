@@ -68,6 +68,9 @@ public final class Cards {
         blur(a, it.thumb, bg);
         bg.setAlpha(0.7f);
         f.addView(bg, new FrameLayout.LayoutParams(-1, -1));
+        View shine = new View(a);
+        shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x30FFFFFF, 0x06FFFFFF}));
+        f.addView(shine, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.VERTICAL);
@@ -104,7 +107,7 @@ public final class Cards {
         c.addView(s);
         f.addView(c, new FrameLayout.LayoutParams(-1, -2));
 
-        GradientDrawable fg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x38FFFFFF, 0x08FFFFFF});
+        GradientDrawable fg = new GradientDrawable();
         fg.setCornerRadius(r);
         fg.setStroke(Math.max(1, Math.round(d)), 0x66FFFFFF);
         f.setForeground(fg);

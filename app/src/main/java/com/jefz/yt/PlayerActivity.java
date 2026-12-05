@@ -57,6 +57,7 @@ public class PlayerActivity extends Activity {
     private float d, curSpeed = 1f, volAcc = -1, totalDy, dragY;
     private boolean fs, inPip, consumeUp, longPress, descOpen, dragging, scaling, liked, disliked, subscribed;
     private int playerH, gen;
+    private WaterView water;
     private LinearLayout queuePane;
     private ListView qList;
     private BaseAdapter qAdapter;
@@ -105,8 +106,8 @@ public class PlayerActivity extends Activity {
         playerH = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 9 / 16;
 
         stack = new FrameLayout(this);
-        stack.setBackgroundColor(0xFF050505);
-        stack.addView(new WaterView(this), new FrameLayout.LayoutParams(-1, -1));
+        water = new WaterView(this);
+        stack.addView(water, new FrameLayout.LayoutParams(-1, -1));
         ambient = new ImageView(this);
         ambient.setAlpha(0.85f);
         stack.addView(ambient, new FrameLayout.LayoutParams(-1, -1));
@@ -330,6 +331,10 @@ public class PlayerActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) setFs(true);
         handle(getIntent());
+        if (b == null) stack.post(() -> {
+            stack.setTranslationY(stack.getHeight());
+            stack.animate().translationY(0).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        });
     }
 
     private TextView likeP, disP;
@@ -395,7 +400,13 @@ public class PlayerActivity extends Activity {
                     gd.onTouchEvent(c); c.recycle();
                     stack.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                 }
-                if (dragging) { stack.setTranslationY(Math.max(0f, dyRaw - dragBase)); return true; }
+                if (dragging) {
+                    float ty = Math.max(0f, dyRaw - dragBase);
+                    stack.setTranslationY(ty);
+                    float al = 1f - Math.min(0.75f, ty / Math.max(1, stack.getHeight()) * 1.6f);   // latar jadi transparan, video tetap solid
+                    water.setAlpha(al); ambient.setAlpha(0.85f * al);
+                    return true;
+                }
             }
             if (dragging) {
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
@@ -408,6 +419,7 @@ public class PlayerActivity extends Activity {
                         stack.animate().translationY(0).setDuration(160)
                                 .setInterpolator(new android.view.animation.DecelerateInterpolator())
                                 .withEndAction(() -> stack.setLayerType(View.LAYER_TYPE_NONE, null)).start();
+                        water.animate().alpha(1f).setDuration(160).start(); ambient.animate().alpha(0.85f).setDuration(160).start();
                     }
                 }
                 return true;
@@ -513,7 +525,7 @@ public class PlayerActivity extends Activity {
         ctl.setLoading(true);
         new Thread(() -> {
             try {
-                final StreamInfo si = StreamInfo.getInfo(u);
+                final StreamInfo si = Streams.info(u);
                 runOnUiThread(() -> { if (g != gen) return; PlayerHolder.url = u; PlayerHolder.info = si; bind(si, true); });
             } catch (Throwable e) {
                 runOnUiThread(() -> { ctl.setLoading(false);
@@ -562,6 +574,11 @@ public class PlayerActivity extends Activity {
         Store.addFront(this, "history", new Video(si.getUrl().replaceAll(".*v=", ""), si.getName(), si.getUploaderName(), th,
                 stats.getText().toString(), Cards.dur(si.getDuration())), 100);
         if (start) { play(0); startSvc(); } else ctl.setLoading(false);
+        try {
+            List<Video> q = PlayerHolder.queue;
+            Video nx = q != null && PlayerHolder.qIndex + 1 < q.size() ? q.get(PlayerHolder.qIndex + 1) : (related.isEmpty() ? null : related.get(0));
+            if (nx != null) Streams.prefetch(nx.url());
+        } catch (Throwable ignored) { }
         updQualityLabel();
     }
 

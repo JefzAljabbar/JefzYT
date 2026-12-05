@@ -22,6 +22,7 @@ public final class Auth {
     public static void save(Context c, String ck) { sp(c).edit().putString("cookie", ck).apply(); }
     public static void logout(Context c) {
         sp(c).edit().clear().apply();
+        Cache.clear(c);
         CookieManager.getInstance().removeAllCookies(null);
     }
 

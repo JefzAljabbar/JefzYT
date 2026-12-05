@@ -35,6 +35,7 @@ final class FeedList {
     Runnable onDone;
     boolean skipShorts;
     private Loader loader;
+    private String cacheKey;
     private String token;
     private boolean loading;
     private int gen;
@@ -68,9 +69,18 @@ final class FeedList {
 
     FrameLayout.LayoutParams pbParams(float d) { return new FrameLayout.LayoutParams(Math.round(44 * d), Math.round(44 * d), Gravity.CENTER); }
 
-    void load(Loader l) {
-        loader = l; token = null; gen++;
-        items.clear(); applyFilter();
+    void load(Loader l) { load(l, null); }
+
+    /** key != null: tampilkan cache dulu (instan), lalu perbarui di latar. */
+    void load(Loader l, String key) {
+        loader = l; cacheKey = key; token = null; gen++;
+        items.clear();
+        Auth.Page cp = key == null ? null : Cache.get(a, key);
+        if (cp != null) {
+            for (Video v : cp.items) if (!(skipShorts && v.type.equals("s"))) items.add(v);
+            token = cp.next;
+        }
+        applyFilter();
         fetch(true);
     }
 
@@ -89,13 +99,14 @@ final class FeedList {
 
     private void fetch(final boolean first) {
         loading = true;
-        if (first) pb.setVisibility(View.VISIBLE);
+        if (first && items.isEmpty()) pb.setVisibility(View.VISIBLE);
         final int g = gen; final String tk = token; final Loader l = loader;
         new Thread(() -> {
             try {
                 final Auth.Page p = l.load(first ? null : tk);
                 a.runOnUiThread(() -> {
                     if (g != gen) return;
+                    if (first) { items.clear(); if (cacheKey != null) Cache.put(a, cacheKey, p); }
                     Set<String> have = new HashSet<>();
                     for (Video v : items) have.add(v.id);
                     for (Video v : p.items) {
@@ -112,7 +123,7 @@ final class FeedList {
                     if (g != gen) return;
                     loading = false; token = null; pb.setVisibility(View.GONE);
                     if (onDone != null) onDone.run();
-                    if (first) Toast.makeText(a, "Failed to load: " + e, Toast.LENGTH_LONG).show();
+                    if (first && items.isEmpty()) Toast.makeText(a, "Failed to load: " + e, Toast.LENGTH_LONG).show();
                 });
             }
         }).start();

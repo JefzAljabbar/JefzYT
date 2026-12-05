@@ -1,6 +1,8 @@
 package com.jefz.yt;
 
 import android.app.Activity;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -25,6 +27,11 @@ public class MainActivity extends Activity {
     private LinearLayout needLogin, header, nav, mini, youBox;
     private FrameLayout stack;
     private HorizontalScrollView chipScroll;
+    private ImageView bgHeader, bgNav, bgMini;
+    private boolean blurPending;
+    private final Runnable refresher = new Runnable() {
+        @Override public void run() { scheduleBlur(); stack.postDelayed(this, 700); }
+    };
     private float swX, swY;
     private boolean swipeOk;
     private ImageView amb1, amb2, miniPlay;
@@ -93,8 +100,18 @@ public class MainActivity extends Activity {
 
         stack.addView(home.pb, home.pbParams(d));
 
+        subs.rows = true;
+        subs.lv.setDividerHeight(dp(4));
+        bgHeader = bgView(); stack.addView(bgHeader, new FrameLayout.LayoutParams(-1, dp(120), Gravity.TOP));
         buildHeader();
+        bgMini = bgView(); stack.addView(bgMini, new FrameLayout.LayoutParams(-1, dp(66), Gravity.BOTTOM));
+        bgMini.setVisibility(View.GONE);
+        bgMini.setClipToOutline(true);
+        bgMini.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 16 * d); }
+        });
         buildMini();
+        bgNav = bgView(); stack.addView(bgNav, new FrameLayout.LayoutParams(-1, dp(58), Gravity.BOTTOM));
         buildNav();
 
         setContentView(Net.wrap(this, stack));
@@ -106,13 +123,22 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().requestApplyInsets();
         wasLoggedIn = Auth.loggedIn(this);
         loadHome();
+        prefetchAll();
     }
 
     // ---------------- header ----------------
+    /** Latar blur untuk bar (diisi oleh Blur.render). */
+    private ImageView bgView() {
+        ImageView v = new ImageView(this);
+        v.setScaleType(ImageView.ScaleType.FIT_XY);
+        v.setColorFilter(0xA6000000, android.graphics.PorterDuff.Mode.SRC_OVER);
+        return v;
+    }
+
     private void buildHeader() {
         header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF2050505, 0xCC050505, 0x00050505}));
+        header.setBackground(null);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), 0, dp(12), 0);
@@ -150,6 +176,11 @@ public class MainActivity extends Activity {
         chipScroll.addView(cr);
         header.addView(chipScroll, new LinearLayout.LayoutParams(-1, dp(46)));
         stack.addView(header, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        header.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) bgHeader.getLayoutParams();
+            if (lp.height != bt - t) { lp.height = bt - t; bgHeader.setLayoutParams(lp); }
+            bgHeader.setPivotY(0);
+        });
         styleChips();
     }
 
@@ -174,7 +205,7 @@ public class MainActivity extends Activity {
     private void loadHome() {
         ambTop = ""; ambBot = "";
         String c = CHIPS[chip];
-        if (chip == 0) home.load(Auth.loggedIn(this) ? FeedList.browse(this, "FEwhat_to_watch", null) : FeedList.search(this, "trending", null));
+        if (chip == 0) home.load(Auth.loggedIn(this) ? FeedList.browse(this, "FEwhat_to_watch", null) : FeedList.search(this, "trending", null), "home:" + Auth.loggedIn(this));
         else if (c.equals("Mix")) home.load(FeedList.search(this, "mix", "EgIQAw=="));
         else if (c.equals("Live")) home.load(FeedList.search(this, "live", "EgJAAQ=="));
         else home.load(FeedList.search(this, c.toLowerCase(), null));
@@ -185,7 +216,7 @@ public class MainActivity extends Activity {
         mini = new LinearLayout(this);
         mini.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable mg = new GradientDrawable();
-        mg.setColor(0xF00A0A0A); mg.setCornerRadius(16 * d); mg.setStroke(Math.max(1, Math.round(d)), 0x55FFFFFF);
+        mg.setColor(0x00000000); mg.setCornerRadius(16 * d); mg.setStroke(Math.max(1, Math.round(d)), 0x55FFFFFF);
         mini.setBackground(mg);
         mini.setPadding(dp(6), dp(6), dp(6), dp(6));
         mini.setVisibility(View.GONE);
@@ -213,18 +244,33 @@ public class MainActivity extends Activity {
             refreshMini();
         });
         mini.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        mini.setOnClickListener(v -> {
-            Intent i = new Intent(this, PlayerActivity.class);
-            if (!PlayerHolder.url.isEmpty()) i.setData(android.net.Uri.parse(PlayerHolder.url));
-            else i.putExtra("keep", true);
-            startActivity(i);
+        mini.setOnClickListener(v -> openPlayer());
+        mini.setOnTouchListener(new View.OnTouchListener() {   // tarik ke atas = buka pemutar
+            float y0; boolean done;
+            public boolean onTouch(View v, android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) { y0 = e.getRawY(); done = false; }
+                else if (a == android.view.MotionEvent.ACTION_MOVE && !done && y0 - e.getRawY() > dp(30)) { done = true; openPlayer(); }
+                return done;
+            }
+        });
+        mini.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) bgMini.getLayoutParams();
+            if (lp.height != bt - t) { lp.height = bt - t; bgMini.setLayoutParams(lp); }
         });
         stack.addView(mini, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    }
+
+    private void openPlayer() {
+        Intent i = new Intent(this, PlayerActivity.class);
+        if (!PlayerHolder.url.isEmpty()) i.setData(android.net.Uri.parse(PlayerHolder.url)); else i.putExtra("keep", true);
+        startActivity(i);
     }
 
     private void refreshMini() {
         boolean show = PlayerHolder.active();
         mini.setVisibility(show ? View.VISIBLE : View.GONE);
+        bgMini.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) {
             miniTitle.setText(PlayerHolder.title);
             miniPlay.setImageResource(PlayerHolder.player.getPlayWhenReady() ? R.drawable.ic_pause : R.drawable.ic_play);
@@ -269,7 +315,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(22 * d);
-            g.setColor(i == tab ? 0x55FFFFFF : 0x22FFFFFF);
+            g.setColor(i == tab ? 0x55FFFFFF : 0x40000000);
             g.setStroke(Math.max(1, Math.round(d)), i == tab ? 0xAAFFFFFF : 0x55FFFFFF);
             tabs[i].setBackground(g);
             tabs[i].setAlpha(i == tab ? 1f : 0.8f);
@@ -285,9 +331,11 @@ public class MainActivity extends Activity {
         needLogin.setVisibility(i == 2 && !in ? View.VISIBLE : View.GONE);
         you.setVisibility(i == 3 ? View.VISIBLE : View.GONE);
         header.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
-        if (i == 2 && in && !subsLoaded) { subsLoaded = true; subs.load(FeedList.browse(this, "FEsubscriptions", null)); }
+        bgHeader.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+        if (i == 2 && in && !subsLoaded) { subsLoaded = true; subs.load(FeedList.browse(this, "FEsubscriptions", null), "browse:FEsubscriptions"); }
         if (i == 3) buildYou();
         layoutBars();
+        scheduleBlur();
     }
 
     private void layoutBars() {
@@ -295,17 +343,22 @@ public class MainActivity extends Activity {
         nav.setPadding(dp(8), dp(4), dp(8), navInset + dp(4));
         FrameLayout.LayoutParams np = (FrameLayout.LayoutParams) nav.getLayoutParams();
         np.height = navH; nav.setLayoutParams(np);
+        FrameLayout.LayoutParams bn = (FrameLayout.LayoutParams) bgNav.getLayoutParams();
+        bn.height = navH; bgNav.setLayoutParams(bn);
         FrameLayout.LayoutParams mp = (FrameLayout.LayoutParams) mini.getLayoutParams();
         mp.setMargins(dp(8), 0, dp(8), navH + dp(6)); mini.setLayoutParams(mp);
+        FrameLayout.LayoutParams bm = (FrameLayout.LayoutParams) bgMini.getLayoutParams();
+        bm.setMargins(dp(8), 0, dp(8), navH + dp(6)); bgMini.setLayoutParams(bm);
         header.setPadding(0, statusH, 0, 0);
         int miniH = mini.getVisibility() == View.VISIBLE ? dp(70) : 0;
         int top = statusH + dp(54) + dp(46) + dp(6);
         home.lv.setPadding(dp(12), top, dp(12), navH + miniH + dp(12));
-        subs.lv.setPadding(dp(12), statusH + dp(12), dp(12), navH + miniH + dp(12));
+        subs.lv.setPadding(dp(4), statusH + dp(12), dp(4), navH + miniH + dp(12));
         you.setPadding(dp(12), statusH + dp(12), dp(12), navH + miniH + dp(12));
         sr.setProgressViewOffset(false, top - dp(30), top + dp(30));
         FrameLayout.LayoutParams pp = (FrameLayout.LayoutParams) home.pb.getLayoutParams();
         pp.topMargin = top; home.pb.setLayoutParams(pp);
+        scheduleBlur();
     }
 
     /** Tab bawah (dan mini player) ikut hilang saat scroll ke bawah & muncul lagi saat scroll ke atas. */
@@ -313,6 +366,7 @@ public class MainActivity extends Activity {
         return new AbsListView.OnScrollListener() {
             public void onScrollStateChanged(AbsListView v, int s) { }
             public void onScroll(AbsListView v, int first, int vis, int total) {
+                scheduleBlur();
                 if (isHome) updateAmbient(first, first + vis - 1);
                 View c = v.getChildAt(0);
                 if (c == null) return;
@@ -328,7 +382,10 @@ public class MainActivity extends Activity {
         navShown = show;
         DecelerateInterpolator ip = new DecelerateInterpolator();
         nav.animate().translationY(show ? 0 : dp(58) + navInset + dp(8)).setDuration(140).setInterpolator(ip).start();
-        mini.animate().translationY(show ? 0 : dp(58)).setDuration(140).setInterpolator(ip).start();   // mini tetap tampil, turun ke dasar layar
+        mini.animate().translationY(show ? 0 : dp(58)).setDuration(140).setInterpolator(ip).start();
+        bgNav.animate().translationY(show ? 0 : dp(58) + navInset + dp(8)).setDuration(140).setInterpolator(ip).start();
+        bgMini.animate().translationY(show ? 0 : dp(58)).setDuration(140).setInterpolator(ip).start();
+        if (header.getHeight() > 0) bgHeader.animate().scaleY(show ? 1f : Math.max(0.3f, (header.getHeight() - dp(46)) / (float) header.getHeight())).setDuration(140).setInterpolator(ip).start();   // mini tetap tampil, turun ke dasar layar
         if (show) {
             chipScroll.setVisibility(View.VISIBLE);
             chipScroll.animate().alpha(1f).translationY(0).setDuration(140).setInterpolator(ip).setListener(null).start();
@@ -348,17 +405,55 @@ public class MainActivity extends Activity {
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
         int a = ev.getActionMasked();
-        if (a == android.view.MotionEvent.ACTION_DOWN) { swX = ev.getRawX(); swY = ev.getRawY(); swipeOk = ev.getRawY() > header.getBottom() + dp(8) || tab != 0; }
-        else if (a == android.view.MotionEvent.ACTION_UP && swipeOk) {
+        if (a == android.view.MotionEvent.ACTION_DOWN) {
+            swX = ev.getRawX(); swY = ev.getRawY();
+            swipeOk = !inHScroll(getWindow().getDecorView(), (int) swX, (int) swY);   // jangan pindah tab saat menggeser baris horizontal
+        } else if (a == android.view.MotionEvent.ACTION_UP && swipeOk) {
             float dx = ev.getRawX() - swX, dy = ev.getRawY() - swY;
             if (Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 2f) {
-                int[] order = {0, 2, 3};
-                int pos = tab == 0 ? 0 : tab == 2 ? 1 : 2;
-                int np = dx < 0 ? Math.min(2, pos + 1) : Math.max(0, pos - 1);
-                if (np != pos) selectTab(order[np]);
+                int np = dx < 0 ? tab + 1 : tab - 1;
+                if (np == 1) startActivity(new Intent(this, ShortsActivity.class));
+                else if (np >= 0 && np <= 3) selectTab(np);
             }
         }
         return super.dispatchTouchEvent(ev);
+    }
+
+    private boolean inHScroll(View v, int x, int y) {
+        if (v.getVisibility() != View.VISIBLE) return false;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        if (x < loc[0] || x > loc[0] + v.getWidth() || y < loc[1] || y > loc[1] + v.getHeight()) return false;
+        if (v instanceof HorizontalScrollView) return true;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) if (inHScroll(g.getChildAt(i), x, y)) return true;
+        }
+        return false;
+    }
+
+    // ---------------- blur bar ----------------
+    private List<View> sources() {
+        List<View> l = new ArrayList<>();
+        if (tab == 0) { l.add(amb1); l.add(amb2); l.add(sr); }
+        else if (tab == 2) { l.add(needLogin); l.add(subs.lv); }
+        else if (tab == 3) l.add(you);
+        return l;
+    }
+
+    private void scheduleBlur() {
+        if (blurPending || stack == null) return;
+        blurPending = true;
+        stack.postOnAnimation(() -> { blurPending = false; renderBlurs(); });
+    }
+
+    private void renderBlurs() {
+        int w = stack.getWidth(), h = stack.getHeight();
+        if (w == 0 || h == 0) return;
+        List<View> src = sources();
+        if (header.getVisibility() == View.VISIBLE && header.getHeight() > 0) Blur.render(src, 0, header.getHeight(), w, bgHeader);
+        if (navShown && nav.getHeight() > 0) Blur.render(src, h - nav.getHeight(), nav.getHeight(), w, bgNav);
+        if (mini.getVisibility() == View.VISIBLE && mini.getHeight() > 0) Blur.render(src, (int) mini.getY(), mini.getHeight(), w, bgMini);
     }
 
     // ---------------- tab "You" ----------------
@@ -502,6 +597,12 @@ public class MainActivity extends Activity {
         });
         nameHandleClick(handleT, chId, nameT);
 
+        if (in) {
+            Auth.Page hc = Cache.get(this, "browse:FEhistory");
+            if (hc != null) fillHistory(hRow, hc);
+            Auth.Page pc = Cache.get(this, "browse:FEplaylist_aggregation");
+            if (pc != null) fillPlaylists(pRow, pc);
+        }
         if (!in) return;
         new Thread(() -> {
             try {
@@ -515,19 +616,25 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) { runOnUiThread(() -> nameT.setText("Signed in")); }
             try {
                 final Auth.Page h = Auth.browse(this, "FEhistory");
-                runOnUiThread(() -> {
-                    java.util.List<Video> l = new java.util.ArrayList<>();
-                    for (Video v : h.items) if (!v.type.equals("p")) l.add(v);
-                    for (int i = 0; i < Math.min(12, l.size()); i++) { hRow.addView(hcard(l.get(i), l, i, false)); spacer(hRow); }
-                });
+                Cache.put(this, "browse:FEhistory", h);
+                runOnUiThread(() -> { hRow.removeAllViews(); fillHistory(hRow, h); });
             } catch (Throwable ignored) { }
             try {
                 final Auth.Page pl = Auth.browse(this, "FEplaylist_aggregation");
-                runOnUiThread(() -> {
-                    for (Video v : pl.items) if (v.type.equals("p")) { pRow.addView(hcard(v, null, -1, true)); spacer(pRow); }
-                });
+                Cache.put(this, "browse:FEplaylist_aggregation", pl);
+                runOnUiThread(() -> { while (pRow.getChildCount() > 4) pRow.removeViewAt(4); fillPlaylists(pRow, pl); });
             } catch (Throwable ignored) { }
         }).start();
+    }
+
+    private void fillHistory(LinearLayout row, Auth.Page h) {
+        List<Video> l = new ArrayList<>();
+        for (Video v : h.items) if (!v.type.equals("p")) l.add(v);
+        for (int i = 0; i < Math.min(12, l.size()); i++) { row.addView(hcard(l.get(i), l, i, false)); spacer(row); }
+    }
+
+    private void fillPlaylists(LinearLayout row, Auth.Page pl) {
+        for (Video v : pl.items) if (v.type.equals("p")) { row.addView(hcard(v, null, -1, true)); spacer(row); }
     }
 
     private void nameHandleClick(final TextView handle, final String[] chId, final TextView name) {
@@ -546,6 +653,16 @@ public class MainActivity extends Activity {
         if (Auth.loggedIn(this)) r.run(); else { Toast.makeText(this, "Please log in first", Toast.LENGTH_SHORT).show(); startActivity(new Intent(this, LoginActivity.class)); }
     }
 
+    /** Muat di latar & simpan: History, Playlist, Langganan, dll jadi langsung tampil saat dibuka. */
+    private void prefetchAll() {
+        if (!Auth.loggedIn(this)) return;
+        new Thread(() -> {
+            for (String id : new String[]{"FEhistory", "FEplaylist_aggregation", "FEsubscriptions", "VLWL", "VLLL"}) {
+                try { Cache.put(this, "browse:" + id, Auth.browse(this, id)); } catch (Throwable ignored) { }
+            }
+        }).start();
+    }
+
     // ---------------- siklus hidup ----------------
     @Override protected void onResume() {
         super.onResume();
@@ -553,12 +670,14 @@ public class MainActivity extends Activity {
         if (in != wasLoggedIn) { wasLoggedIn = in; subsLoaded = false; loadHome(); if (tab == 2 || tab == 3) selectTab(tab); }
         if (PlayerHolder.player != null) PlayerHolder.player.addListener(miniListener);
         refreshMini();
+        stack.removeCallbacks(refresher); stack.postDelayed(refresher, 400);
     }
 
     @Override protected void onPause() {
         super.onPause();
         if (PlayerHolder.player != null) PlayerHolder.player.removeListener(miniListener);
         miniPv.setPlayer(null);
+        stack.removeCallbacks(refresher);
     }
 
     @Override public void onBackPressed() {
