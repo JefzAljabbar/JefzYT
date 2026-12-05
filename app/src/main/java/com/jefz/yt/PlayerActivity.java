@@ -2,6 +2,7 @@ package com.jefz.yt;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -10,6 +11,7 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Html;
@@ -17,23 +19,22 @@ import android.util.Rational;
 import android.view.*;
 import android.widget.*;
 
-import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.source.MediaSource;
-import androidx.media3.exoplayer.source.MergingMediaSource;
-import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.resource.bitmap.CircleCrop;
+
+import org.json.JSONObject;
 import org.schabi.newpipe.extractor.InfoItem;
-import org.schabi.newpipe.extractor.MediaFormat;
-import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 
+import java.io.File;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -41,31 +42,48 @@ import java.util.regex.Pattern;
 public class PlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView pv;
-    private FrameLayout box;
-    private ListView lv;
-    private TextView title, sub, desc, hud;
-    private ImageView ambient;
+    private PlayerControls ctl;
+    private FrameLayout box, stack;
+    private LinearLayout col;
+    private ListView lv, cv;
+    private View commentsPane;
+    private TextView title, stats, desc, descToggle, chName, chSubs, subBtn, cPreview, cCount, hud;
+    private ImageView ambient, chAvatar, likeBtn, dislikeBtn;
     private StreamInfo info;
     private final List<Video> related = new ArrayList<>();
-    private BaseAdapter adapter;
-    private float d, curSpeed = 1f, volAcc = -1, totalDy;
-    private boolean fs, inPip, consumeUp, longPress, descOpen;
-    private int height = 720, playerH;
+    private final List<String[]> comments = new ArrayList<>();
+    private BaseAdapter adapter, cAdapter;
     private final Handler h = new Handler(Looper.getMainLooper());
+    private float d, curSpeed = 1f, volAcc = -1, totalDy, dragY;
+    private boolean fs, inPip, consumeUp, longPress, descOpen, dragging, scaling, liked, disliked, subscribed;
+    private int playerH, gen;
 
     private final Player.Listener ended = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int st) {
-            if (st == Player.STATE_ENDED && !related.isEmpty()) open(related.get(0).url());  // putar otomatis berikutnya
+            if (st != Player.STATE_ENDED) return;
+            List<Video> q = PlayerHolder.queue;
+            if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); }
+            else if (!related.isEmpty()) { PlayerHolder.queue = null; open(related.get(0).url()); }
         }
     };
 
     private int dp(int v) { return Math.round(v * d); }
 
-    private TextView chip(String t, View.OnClickListener l) {
+    private ImageView ibtn(int res, View.OnClickListener l) {
+        ImageView i = new ImageView(this);
+        i.setImageResource(res);
+        i.setPadding(dp(10), dp(10), dp(10), dp(10));
+        i.setOnClickListener(l);
+        return i;
+    }
+
+    private TextView pill(String t, int icon, View.OnClickListener l) {
         TextView c = new TextView(this);
-        c.setText(t); c.setTextColor(0xFFFFFFFF); c.setTextSize(13);
-        c.setPadding(dp(14), dp(8), dp(14), dp(8));
-        c.setBackground(Net.pane(20, d));
+        c.setText(t); c.setTextColor(0xFFFFFFFF); c.setTextSize(13); c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setCompoundDrawablePadding(dp(6));
+        c.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
+        c.setPadding(dp(14), dp(9), dp(14), dp(9));
+        c.setBackground(Net.pane(22, d));
         c.setOnClickListener(l);
         return c;
     }
@@ -78,52 +96,128 @@ public class PlayerActivity extends Activity {
         player.addListener(ended);
         playerH = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 9 / 16;
 
-        FrameLayout stack = new FrameLayout(this);
+        stack = new FrameLayout(this);
+        stack.setBackgroundColor(0xFF04121F);
+        stack.addView(new WaterView(this), new FrameLayout.LayoutParams(-1, -1));
         ambient = new ImageView(this);
+        ambient.setAlpha(0.85f);
         stack.addView(ambient, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout col = new LinearLayout(this);
+        col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setFitsSystemWindows(true);
 
+        // ---- video + kontrol ----
         pv = new PlayerView(this);
+        pv.setUseController(false);
+        pv.setShutterBackgroundColor(0xFF000000);
         pv.setPlayer(player);
-        pv.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
-        pv.setFullscreenButtonClickListener(on -> setFs(on));
-        setupGestures();
         box = new FrameLayout(this);
         box.setBackgroundColor(0xFF000000);
         box.addView(pv, new FrameLayout.LayoutParams(-1, -1));
+        ctl = new PlayerControls(this, player, new PlayerControls.Cb() {
+            public void minimize() { minimizeNow(); }
+            public void fullscreen() { setFs(!fs); }
+            public void quality() { pickQuality(); }
+            public void speed() { pickSpeed(); }
+        });
+        box.addView(ctl, new FrameLayout.LayoutParams(-1, -1));
         hud = new TextView(this);
         hud.setTextColor(0xFFFFFFFF); hud.setTextSize(16); hud.setAlpha(0f);
         hud.setPadding(dp(18), dp(10), dp(18), dp(10));
         hud.setBackground(Net.pane(20, d));
-        box.addView(hud, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        box.addView(hud, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        setupGestures();
         col.addView(box, new LinearLayout.LayoutParams(-1, playerH));
 
+        // ---- header di bawah video ----
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(4), dp(10), dp(4), dp(10));
         title = new TextView(this);
         title.setTextColor(0xFFFFFFFF); title.setTextSize(17); title.setText("Memuat…");
-        sub = new TextView(this);
-        sub.setTextColor(0xFFCFE6F5); sub.setTextSize(12); sub.setPadding(0, dp(4), 0, dp(8));
-        LinearLayout chips = new LinearLayout(this);
-        chips.addView(chip("Kualitas ▾", v -> pickQuality()));
-        chips.addView(chip("Kecepatan ▾", v -> pickSpeed()), mlp());
-        chips.addView(chip("Komentar", v -> showComments()), mlp());
-        chips.addView(chip("Bagikan", v -> share()), mlp());
+        header.addView(title);
+
+        // baris channel: logo + nama + subscriber + tombol berlangganan
+        LinearLayout chRow = new LinearLayout(this);
+        chRow.setGravity(Gravity.CENTER_VERTICAL);
+        chRow.setPadding(0, dp(12), 0, dp(8));
+        chAvatar = new ImageView(this);
+        chRow.addView(chAvatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout chTx = new LinearLayout(this);
+        chTx.setOrientation(LinearLayout.VERTICAL);
+        chTx.setPadding(dp(10), 0, dp(10), 0);
+        chName = new TextView(this);
+        chName.setTextColor(0xFFFFFFFF); chName.setTextSize(15); chName.setSingleLine(true);
+        chSubs = new TextView(this);
+        chSubs.setTextColor(0xFFCFE6F5); chSubs.setTextSize(11);
+        chTx.addView(chName); chTx.addView(chSubs);
+        chTx.setOnClickListener(v -> openChannel());
+        chAvatar.setOnClickListener(v -> openChannel());
+        chRow.addView(chTx, new LinearLayout.LayoutParams(0, -2, 1f));
+        subBtn = new TextView(this);
+        subBtn.setTextSize(13);
+        subBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+        setSubStyle();
+        subBtn.setOnClickListener(v -> toggleSub());
+        chRow.addView(subBtn);
+        header.addView(chRow);
+
+        // statistik + tombol deskripsi (▶ / ▼)
+        LinearLayout stRow = new LinearLayout(this);
+        stRow.setGravity(Gravity.CENTER_VERTICAL);
+        stats = new TextView(this);
+        stats.setTextColor(0xFFCFE6F5); stats.setTextSize(12);
+        stRow.addView(stats, new LinearLayout.LayoutParams(0, -2, 1f));
+        descToggle = new TextView(this);
+        descToggle.setText("Deskripsi ▶"); descToggle.setTextColor(0xFFFFFFFF); descToggle.setTextSize(13);
+        descToggle.setPadding(dp(12), dp(6), dp(12), dp(6));
+        descToggle.setOnClickListener(v -> {
+            descOpen = !descOpen;
+            descToggle.setText(descOpen ? "Deskripsi ▼" : "Deskripsi ▶");
+            desc.setVisibility(descOpen ? View.VISIBLE : View.GONE);
+        });
+        stRow.addView(descToggle);
+        header.addView(stRow);
         desc = new TextView(this);
-        desc.setTextColor(0xFFE3F1FA); desc.setTextSize(13); desc.setMaxLines(3);
-        desc.setPadding(dp(12), dp(10), dp(12), dp(10)); desc.setBackground(Net.pane(14, d)); desc.setVisibility(View.GONE);
-        desc.setOnClickListener(v -> { descOpen = !descOpen; desc.setMaxLines(descOpen ? 200 : 3); });
-        sub.setOnClickListener(v -> openChannel());
-        header.addView(title); header.addView(sub);
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false); hs.addView(chips); header.addView(hs);
+        desc.setTextColor(0xFFE3F1FA); desc.setTextSize(13); desc.setVisibility(View.GONE);
+        desc.setPadding(dp(12), dp(10), dp(12), dp(10)); desc.setBackground(Net.pane(14, d));
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
-        dl.topMargin = dp(10);
+        dl.topMargin = dp(6);
         header.addView(desc, dl);
+
+        // tombol aksi: suka, tidak suka, bagikan, unduh, mix
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout acts = new LinearLayout(this);
+        TextView likeP = pill("Suka", R.drawable.ic_like, v -> rate(true));
+        TextView disP = pill("Tidak suka", R.drawable.ic_dislike, v -> rate(false));
+        acts.addView(likeP); acts.addView(disP, mlp()); 
+        acts.addView(pill("Bagikan", R.drawable.ic_share, v -> share()), mlp());
+        acts.addView(pill("Unduh", R.drawable.ic_download, v -> download()), mlp());
+        acts.addView(pill("Mix", R.drawable.ic_mix, v -> startMix()), mlp());
+        hs.addView(acts);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+        hl.topMargin = dp(10);
+        header.addView(hs, hl);
+        likeBtn = null; dislikeBtn = null;
+        this.likeP = likeP; this.disP = disP;
+
+        // kartu komentar (di tempat deskripsi lama)
+        LinearLayout cc = new LinearLayout(this);
+        cc.setOrientation(LinearLayout.VERTICAL);
+        cc.setPadding(dp(14), dp(12), dp(14), dp(12));
+        cc.setBackground(Net.pane(16, d));
+        cCount = new TextView(this);
+        cCount.setText("Komentar"); cCount.setTextColor(0xFFFFFFFF); cCount.setTextSize(14);
+        cPreview = new TextView(this);
+        cPreview.setTextColor(0xFFCFE6F5); cPreview.setTextSize(13); cPreview.setMaxLines(2);
+        cPreview.setPadding(0, dp(6), 0, 0);
+        cc.addView(cCount); cc.addView(cPreview);
+        cc.setOnClickListener(v -> showComments(true));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+        cl.topMargin = dp(12);
+        header.addView(cc, cl);
 
         lv = new ListView(this);
         lv.setDivider(null); lv.setDividerHeight(dp(12));
@@ -133,21 +227,58 @@ public class PlayerActivity extends Activity {
             public int getCount() { return related.size(); }
             public Object getItem(int i) { return related.get(i); }
             public long getItemId(int i) { return i; }
-            public View getView(int i, View cv, ViewGroup p) { return Cards.card(PlayerActivity.this, related.get(i), d); }
+            public View getView(int i, View c, ViewGroup p) { return Cards.card(PlayerActivity.this, related.get(i), d); }
         };
         lv.setAdapter(adapter);
         lv.setOnItemClickListener((p, v, i, id) -> {
             Object o = p.getItemAtPosition(i);
-            if (o instanceof Video) open(((Video) o).url());
+            if (o instanceof Video) Nav.open(this, (Video) o, null, -1);
         });
         col.addView(lv, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        // ---- halaman komentar (di bawah video, video tetap) ----
+        LinearLayout cp = new LinearLayout(this);
+        cp.setOrientation(LinearLayout.VERTICAL);
+        cp.setPadding(dp(12), 0, dp(12), 0);
+        LinearLayout ch = new LinearLayout(this);
+        ch.setGravity(Gravity.CENTER_VERTICAL);
+        TextView ct = new TextView(this);
+        ct.setText("Komentar"); ct.setTextColor(0xFFFFFFFF); ct.setTextSize(17);
+        ct.setPadding(dp(4), dp(12), 0, dp(12));
+        ch.addView(ct, new LinearLayout.LayoutParams(0, -2, 1f));
+        ch.addView(ibtn(R.drawable.ic_close, v -> showComments(false)), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        cp.addView(ch);
+        cv = new ListView(this);
+        cv.setDivider(null); cv.setDividerHeight(dp(8));
+        cAdapter = new BaseAdapter() {
+            public int getCount() { return comments.size(); }
+            public Object getItem(int i) { return comments.get(i); }
+            public long getItemId(int i) { return i; }
+            public View getView(int i, View c, ViewGroup p) {
+                String[] r = comments.get(i);
+                TextView tv = new TextView(PlayerActivity.this);
+                tv.setText(r[0] + (r[1].isEmpty() ? "" : "  •  " + r[1]) + "\n" + r[2] + (r[3].isEmpty() ? "" : "\n👍 " + r[3]));
+                tv.setTextColor(0xFFFFFFFF); tv.setTextSize(13);
+                tv.setPadding(dp(12), dp(10), dp(12), dp(10)); tv.setBackground(Net.pane(14, d));
+                return tv;
+            }
+        };
+        cv.setAdapter(cAdapter);
+        cp.addView(cv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        commentsPane = cp;
+        cp.setVisibility(View.GONE);
+        col.addView(cp, new LinearLayout.LayoutParams(-1, 0, 1f));
+
         stack.addView(col, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(Net.wrap(this, stack));
+        setContentView(stack);
+        stack.setAlpha(1f);
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) setFs(true);
         handle(getIntent());
     }
+
+    private TextView likeP, disP;
 
     private LinearLayout.LayoutParams mlp() {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
@@ -155,13 +286,22 @@ public class PlayerActivity extends Activity {
         return l;
     }
 
-    // ---------- gestur: dobel-tap ±10 dtk, tahan = 2x, geser kiri/kanan = kecerahan/volume (layar penuh), geser atas = layar penuh ----------
+    // ================= gestur =================
     private void setupGestures() {
+        final ScaleGestureDetector sgd = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector s) { scaling = true; return true; }
+            @Override public void onScaleEnd(ScaleGestureDetector s) {
+                float f = s.getScaleFactor();
+                if (f > 1.05f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM); hud("Isi layar"); }
+                else if (f < 0.95f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT); hud("Sesuai layar"); }
+            }
+        });
         final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { totalDy = 0; volAcc = -1; return true; }
+            @Override public boolean onSingleTapUp(MotionEvent e) { ctl.toggle(); return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
-                consumeUp = true;
-                boolean right = e.getX() > pv.getWidth() / 2f;
+                consumeUp = true; ctl.hide();
+                boolean right = e.getX() > box.getWidth() / 2f;
                 long np = player.getCurrentPosition() + (right ? 10000 : -10000);
                 long du = player.getDuration();
                 np = Math.max(0, du > 0 ? Math.min(np, du) : np);
@@ -169,33 +309,41 @@ public class PlayerActivity extends Activity {
                 hud(right ? "10 detik ⏩" : "⏪ 10 detik");
                 return true;
             }
-            @Override public boolean onDoubleTapEvent(MotionEvent e) {
-                if (e.getAction() == MotionEvent.ACTION_UP) consumeUp = true;
-                return false;
-            }
             @Override public void onLongPress(MotionEvent e) {
-                longPress = true; consumeUp = true;
+                if (scaling) return;
+                longPress = true;
                 player.setPlaybackParameters(new PlaybackParameters(2f));
                 hud("⏩ 2x");
             }
             @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
-                if (e1 == null || longPress || Math.abs(dy) < Math.abs(dx)) return false;
-                consumeUp = true; totalDy += dy;
+                if (e1 == null || longPress || scaling || Math.abs(dy) < Math.abs(dx)) return false;
+                totalDy += dy;
                 if (fs) {
-                    if (e1.getX() < pv.getWidth() / 2f) brightness(dy / pv.getHeight());
-                    else volume(dy / pv.getHeight());
-                } else if (totalDy > dp(80)) { setFs(true); totalDy = -1e9f; }
+                    if (e1.getX() < box.getWidth() / 2f) brightness(dy / box.getHeight()); else volume(dy / box.getHeight());
+                } else if (dy < 0 || dragging) {                 // geser ke bawah: tarik jadi mini player
+                    dragging = true; dragY = Math.max(0, dragY - dy);
+                    stack.setTranslationY(dragY);
+                    stack.setAlpha(1f - Math.min(0.5f, dragY / (stack.getHeight() * 1.5f)));
+                } else if (totalDy > dp(80)) { setFs(true); totalDy = -1e9f; }   // geser ke atas: layar penuh
                 return true;
             }
         });
-        pv.setOnTouchListener((v, e) -> {
+        box.setOnTouchListener((v, e) -> {
+            sgd.onTouchEvent(e);
             gd.onTouchEvent(e);
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                scaling = false;
                 if (longPress) { longPress = false; player.setPlaybackParameters(new PlaybackParameters(curSpeed)); }
-                if (consumeUp) { consumeUp = false; return true; }
+                if (dragging) {
+                    dragging = false;
+                    if (dragY > stack.getHeight() * 0.22f) {
+                        stack.animate().translationY(stack.getHeight()).alpha(0f).setDuration(140).withEndAction(this::finishQuiet).start();
+                    } else stack.animate().translationY(0).alpha(1f).setDuration(140).start();
+                    dragY = 0;
+                }
             }
-            return false;
+            return true;
         });
     }
 
@@ -203,7 +351,7 @@ public class PlayerActivity extends Activity {
         hud.setText(t);
         hud.animate().cancel();
         hud.setAlpha(1f);
-        hud.animate().alpha(0f).setStartDelay(500).setDuration(300).start();
+        hud.animate().alpha(0f).setStartDelay(450).setDuration(250).start();
     }
 
     private void brightness(float delta) {
@@ -224,7 +372,14 @@ public class PlayerActivity extends Activity {
         hud("🔊 " + Math.round(volAcc * 100) + "%");
     }
 
-    // ---------- muat & putar ----------
+    private void minimizeNow() {
+        if (fs) { setFs(false); return; }
+        stack.animate().translationY(stack.getHeight()).alpha(0f).setDuration(140).withEndAction(this::finishQuiet).start();
+    }
+
+    private void finishQuiet() { finish(); overridePendingTransition(0, 0); }
+
+    // ================= muat & putar =================
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handle(i); }
 
     private void open(String url) {
@@ -233,6 +388,18 @@ public class PlayerActivity extends Activity {
     }
 
     private void handle(Intent in) {
+        stack.setTranslationY(0); stack.setAlpha(1f);
+        if (in.getBooleanExtra("keep", false)) { title.setText(PlayerHolder.title); ctl.setLoading(false); return; }
+        String file = in.getStringExtra("file");
+        if (file != null) {   // unduhan lokal
+            PlayerHolder.url = ""; PlayerHolder.title = in.getStringExtra("title"); PlayerHolder.channel = "Unduhan";
+            PlayerHolder.info = null; info = null;
+            title.setText(PlayerHolder.title); chName.setText("Unduhan"); stats.setText("");
+            player.setMediaSource(Streams.file(file));
+            player.prepare(); player.setPlayWhenReady(true);
+            startSvc();
+            return;
+        }
         String url = null;
         if (in.getData() != null) url = in.getData().toString();
         else {
@@ -242,28 +409,45 @@ public class PlayerActivity extends Activity {
         if (url == null) { finish(); return; }
         final String u = url;
         if (u.equals(PlayerHolder.url) && PlayerHolder.info != null) { bind(PlayerHolder.info, false); return; }
+        final int g = ++gen;
         title.setText("Memuat…");
+        ctl.setLoading(true);
         new Thread(() -> {
             try {
                 final StreamInfo si = StreamInfo.getInfo(u);
-                runOnUiThread(() -> { PlayerHolder.url = u; PlayerHolder.info = si; bind(si, true); });
+                runOnUiThread(() -> { if (g != gen) return; PlayerHolder.url = u; PlayerHolder.info = si; bind(si, true); });
             } catch (Throwable e) {
-                runOnUiThread(() -> title.setText((Auth.loggedIn(this) ? "" : "Login dulu lewat tombol Login di beranda (YouTube memblokir akses anonim).\n\n") + "Gagal memuat: " + e));
+                runOnUiThread(() -> { ctl.setLoading(false);
+                    title.setText((Auth.loggedIn(this) ? "" : "Login dulu lewat tab Anda (YouTube memblokir akses anonim).\n\n") + "Gagal memuat: " + e); });
             }
         }).start();
     }
 
+    private void startSvc() {
+        Intent s = new Intent(this, PlaybackService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
+    }
+
     private void bind(StreamInfo si, boolean start) {
         info = si;
+        liked = false; disliked = false; subscribed = false; updRate(); setSubStyle();
         title.setText(si.getName());
-        sub.setText(si.getUploaderName() + (si.getViewCount() >= 0 ? "  •  " + Cards.count(si.getViewCount()) + " x ditonton" : ""));
+        chName.setText(si.getUploaderName());
+        String subs = "";
+        try { Object n = Rf.call(si, "getUploaderSubscriberCount"); if (n instanceof Number && ((Number) n).longValue() >= 0) subs = Cards.count(((Number) n).longValue()) + " subscriber"; } catch (Exception ignored) { }
+        chSubs.setText(subs);
+        String av = avatarOf(si);
+        if (av != null) Glide.with(this).load(av).transform(new CircleCrop()).into(chAvatar);
+        long likes = -1;
+        try { Object n = Rf.call(si, "getLikeCount"); if (n instanceof Number) likes = ((Number) n).longValue(); } catch (Exception ignored) { }
+        if (likes >= 0) likeP.setText(Cards.count(likes));
+        String date = "";
+        try { date = Rf.str(Rf.call(si, "getTextualUploadDate")); if (date.equals("null")) date = ""; } catch (Exception ignored) { }
+        stats.setText((si.getViewCount() >= 0 ? Cards.count(si.getViewCount()) + " x ditonton" : "") + (date.isEmpty() ? "" : "  •  " + date));
         try {
             String c = Rf.text(si.getDescription());
-            if (!c.trim().isEmpty()) {
-                desc.setText(c.contains("<") || c.contains("&") ? Html.fromHtml(c.replace("\n", "<br>"), 0) : c);
-                desc.setVisibility(View.VISIBLE);
-            } else desc.setVisibility(View.GONE);
-        } catch (Throwable ignored) { desc.setVisibility(View.GONE); }
+            desc.setText(c.contains("<") || c.contains("&") ? Html.fromHtml(c.replace("\n", "<br>"), 0) : c);
+        } catch (Throwable ignored) { desc.setText(""); }
         String th = si.getThumbnails().isEmpty() ? "" : si.getThumbnails().get(si.getThumbnails().size() - 1).getUrl();
         PlayerHolder.title = si.getName(); PlayerHolder.channel = si.getUploaderName(); PlayerHolder.thumb = th;
         Cards.blur(this, th, ambient);
@@ -271,55 +455,53 @@ public class PlayerActivity extends Activity {
         for (InfoItem i : si.getRelatedItems()) if (i instanceof StreamInfoItem) related.add(Cards.from((StreamInfoItem) i));
         adapter.notifyDataSetChanged();
         lv.setSelection(0);
-        if (start) {
-            play(0);
-            Intent s = new Intent(this, PlaybackService.class);
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
-        }
+        comments.clear(); cAdapter.notifyDataSetChanged();
+        cCount.setText("Komentar"); cPreview.setText("Ketuk untuk melihat komentar");
+        showComments(false);
+        loadComments();
+        Store.addFront(this, "history", new Video(si.getUrl().replaceAll(".*v=", ""), si.getName(), si.getUploaderName(), th,
+                stats.getText().toString(), Cards.dur(si.getDuration())), 100);
+        if (start) { play(0); startSvc(); } else ctl.setLoading(false);
+        updQualityLabel();
+    }
+
+    private static String avatarOf(StreamInfo si) {
+        try {
+            Object l = Rf.call(si, "getUploaderAvatars");
+            if (l instanceof List && !((List<?>) l).isEmpty()) {
+                List<?> li = (List<?>) l;
+                return Rf.str(Rf.call(li.get(li.size() - 1), "getUrl"));
+            }
+        } catch (Exception ignored) { }
+        try { Object u = Rf.call(si, "getUploaderAvatarUrl"); if (u != null) return u.toString(); } catch (Exception ignored) { }
+        return null;
     }
 
     private void play(long pos) {
         try {
-            player.setMediaSource(build(info, height), pos);
+            int hh = Streams.chooseHeight(this, info);
+            player.setMediaSource(Streams.build(info, hh), pos);
             player.setPlaybackParameters(new PlaybackParameters(curSpeed));
             player.prepare(); player.setPlayWhenReady(true);
-        } catch (Throwable e) { title.setText("Gagal memutar: " + e); }
+            ctl.setLoading(false);
+        } catch (Throwable e) { ctl.setLoading(false); title.setText("Gagal memutar: " + e); }
     }
 
-    private MediaSource build(StreamInfo si, int maxH) {
-        ProgressiveMediaSource.Factory f = new ProgressiveMediaSource.Factory(
-                new DefaultHttpDataSource.Factory().setUserAgent(Net.UA));
-        VideoStream v = null;
-        for (VideoStream s : si.getVideoOnlyStreams()) {
-            if (s.getHeight() > maxH) continue;
-            if (v == null || s.getHeight() > v.getHeight()
-                    || (s.getHeight() == v.getHeight() && s.getFormat() == MediaFormat.MPEG_4 && v.getFormat() != MediaFormat.MPEG_4)) v = s;
-        }
-        AudioStream a = null;
-        for (AudioStream s : si.getAudioStreams()) {
-            boolean m4a = s.getFormat() == MediaFormat.M4A;
-            if (a == null || (m4a && a.getFormat() != MediaFormat.M4A)
-                    || (m4a == (a.getFormat() == MediaFormat.M4A) && s.getAverageBitrate() > a.getAverageBitrate())) a = s;
-        }
-        if (v != null && a != null) {
-            return new MergingMediaSource(
-                    f.createMediaSource(MediaItem.fromUri(Uri.parse(v.getContent()))),
-                    f.createMediaSource(MediaItem.fromUri(Uri.parse(a.getContent()))));
-        }
-        return f.createMediaSource(MediaItem.fromUri(Uri.parse(si.getVideoStreams().get(0).getContent())));
+    private void updQualityLabel() {
+        String q = Store.quality(this);
+        ctl.setQualityLabel(q.equals("auto") ? "Auto" : q + "p");
+        ctl.setSpeedLabel(curSpeed == 1f ? "1x" : curSpeed + "x");
     }
 
-    // ---------- menu ----------
+    // ================= menu =================
     private void pickQuality() {
         if (info == null) return;
-        TreeSet<Integer> hs = new TreeSet<>(Collections.reverseOrder());
-        for (VideoStream s : info.getVideoOnlyStreams()) if (s.getHeight() <= 1080) hs.add(s.getHeight());
-        if (hs.isEmpty()) { Toast.makeText(this, "Hanya satu kualitas tersedia", Toast.LENGTH_SHORT).show(); return; }
-        final Integer[] arr = hs.toArray(new Integer[0]);
-        String[] labels = new String[arr.length];
-        for (int i = 0; i < arr.length; i++) labels[i] = arr[i] + "p";
-        new AlertDialog.Builder(this).setTitle("Kualitas").setItems(labels, (dlg, i) -> {
-            height = arr[i]; play(player.getCurrentPosition());
+        final List<String> vals = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        vals.add("auto"); labels.add("Otomatis (disarankan)");
+        for (int hh : Streams.heights(info)) { vals.add(String.valueOf(hh)); labels.add(hh + "p"); }
+        new AlertDialog.Builder(this).setTitle("Kualitas").setItems(labels.toArray(new String[0]), (dlg, i) -> {
+            Store.setQuality(this, vals.get(i)); updQualityLabel(); play(player.getCurrentPosition());
         }).show();
     }
 
@@ -328,76 +510,161 @@ public class PlayerActivity extends Activity {
         String[] l = new String[v.length];
         for (int i = 0; i < v.length; i++) l[i] = v[i] == 1f ? "Normal" : v[i] + "x";
         new AlertDialog.Builder(this).setTitle("Kecepatan").setItems(l, (dlg, i) -> {
-            curSpeed = v[i]; player.setPlaybackParameters(new PlaybackParameters(curSpeed));
+            curSpeed = v[i]; player.setPlaybackParameters(new PlaybackParameters(curSpeed)); updQualityLabel();
         }).show();
-    }
-
-    private void openChannel() {
-        if (info == null) return;
-        String u = info.getUploaderUrl();
-        if (u == null || !u.contains("/channel/")) { Toast.makeText(this, "Channel tidak tersedia", Toast.LENGTH_SHORT).show(); return; }
-        startActivity(new Intent(this, ChannelActivity.class)
-                .putExtra("id", u.substring(u.lastIndexOf('/') + 1)).putExtra("name", info.getUploaderName()));
-    }
-
-    private void showComments() {
-        if (PlayerHolder.url.isEmpty()) return;
-        Toast.makeText(this, "Memuat komentar…", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            try {
-                Object ci = Class.forName("org.schabi.newpipe.extractor.comments.CommentsInfo")
-                        .getMethod("getInfo", String.class).invoke(null, PlayerHolder.url);
-                List<?> list = (List<?>) Rf.call(ci, "getRelatedItems");
-                final List<String[]> rows = new ArrayList<>();
-                for (Object it : list) {
-                    String likes = "";
-                    try { likes = Rf.str(Rf.call(it, "getLikeCount")); } catch (Exception ignored) { }
-                    String date = "";
-                    try { date = Rf.str(Rf.call(it, "getTextualUploadDate")); } catch (Exception ignored) { }
-                    String body = Rf.text(Rf.call(it, "getCommentText"));
-                    if (body.contains("<")) body = Html.fromHtml(body, 0).toString();
-                    rows.add(new String[]{Rf.str(Rf.call(it, "getUploaderName")), date, body, likes});
-                }
-                runOnUiThread(() -> {
-                    if (rows.isEmpty()) { Toast.makeText(this, "Tidak ada komentar", Toast.LENGTH_SHORT).show(); return; }
-                    LinearLayout box2 = new LinearLayout(this);
-                    box2.setOrientation(LinearLayout.VERTICAL);
-                    box2.setPadding(dp(12), dp(8), dp(12), dp(8));
-                    for (String[] r : rows) {
-                        TextView tv = new TextView(this);
-                        tv.setText(r[0] + (r[1].isEmpty() ? "" : "  •  " + r[1]) + "\n" + r[2] + (r[3].isEmpty() ? "" : "\n👍 " + r[3]));
-                        tv.setTextColor(0xFFFFFFFF); tv.setTextSize(13);
-                        tv.setPadding(dp(12), dp(10), dp(12), dp(10)); tv.setBackground(Net.pane(14, d));
-                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                        lp.bottomMargin = dp(8);
-                        box2.addView(tv, lp);
-                    }
-                    ScrollView sv = new ScrollView(this); sv.addView(box2);
-                    new AlertDialog.Builder(this).setTitle("Komentar").setView(sv).setPositiveButton("Tutup", null).show();
-                });
-            } catch (Throwable e) {
-                runOnUiThread(() -> Toast.makeText(this, "Komentar gagal: " + e, Toast.LENGTH_LONG).show());
-            }
-        }).start();
     }
 
     private void share() {
         if (PlayerHolder.url.isEmpty()) return;
-        Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, PlayerHolder.title + "\n" + PlayerHolder.url);
-        startActivity(Intent.createChooser(s, "Bagikan"));
+        startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, PlayerHolder.title + "\n" + PlayerHolder.url), "Bagikan"));
     }
 
-    // ---------- layar penuh / rotasi / PiP ----------
+    private void startMix() {
+        if (PlayerHolder.url.isEmpty()) return;
+        String id = PlayerHolder.url.replaceAll(".*v=", "");
+        ListActivity.start(this, "Mix – " + PlayerHolder.title, "playlist", "RD" + id);
+    }
+
+    // ================= suka / berlangganan =================
+    private void updRate() {
+        likeP.getBackground().setAlpha(255);
+        likeP.setAlpha(liked ? 1f : 0.8f); disP.setAlpha(disliked ? 1f : 0.8f);
+        likeP.setTextColor(liked ? 0xFF7FD6FF : 0xFFFFFFFF); disP.setTextColor(disliked ? 0xFF7FD6FF : 0xFFFFFFFF);
+    }
+
+    private void rate(boolean like) {
+        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Login dulu di tab Anda", Toast.LENGTH_SHORT).show(); return; }
+        if (PlayerHolder.url.isEmpty()) return;
+        final String id = PlayerHolder.url.replaceAll(".*v=", "");
+        final String ep;
+        if (like) { liked = !liked; disliked = false; ep = liked ? "like/like" : "like/removelike"; }
+        else { disliked = !disliked; liked = false; ep = disliked ? "like/dislike" : "like/removelike"; }
+        updRate();
+        new Thread(() -> {
+            try { Auth.raw(this, ep, new JSONObject().put("target", new JSONObject().put("videoId", id)), true); }
+            catch (Throwable e) { runOnUiThread(() -> Toast.makeText(this, "Gagal: " + e.getMessage(), Toast.LENGTH_SHORT).show()); }
+        }).start();
+    }
+
+    private String channelId() {
+        if (info == null) return null;
+        String u = info.getUploaderUrl();
+        return u != null && u.contains("/channel/") ? u.substring(u.lastIndexOf('/') + 1) : null;
+    }
+
+    private void setSubStyle() {
+        GradientDrawable2.apply(subBtn, subscribed, d);
+        subBtn.setText(subscribed ? "Berlangganan ✓" : "Berlangganan");
+    }
+
+    private void toggleSub() {
+        String cid = channelId();
+        if (cid == null) return;
+        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Login dulu di tab Anda", Toast.LENGTH_SHORT).show(); return; }
+        final boolean target = !subscribed;
+        subscribed = target; setSubStyle();
+        final String c = cid;
+        new Thread(() -> {
+            try { Auth.raw(this, target ? "subscription/subscribe" : "subscription/unsubscribe",
+                    new JSONObject().put("channelIds", new org.json.JSONArray().put(c)), true); }
+            catch (Throwable e) { runOnUiThread(() -> { subscribed = !target; setSubStyle(); Toast.makeText(this, "Gagal: " + e.getMessage(), Toast.LENGTH_SHORT).show(); }); }
+        }).start();
+    }
+
+    private void openChannel() {
+        String cid = channelId();
+        if (cid == null) { Toast.makeText(this, "Channel tidak tersedia", Toast.LENGTH_SHORT).show(); return; }
+        startActivity(new Intent(this, ChannelActivity.class).putExtra("id", cid)
+                .putExtra("name", info.getUploaderName()).putExtra("avatar", avatarOf(info)));
+    }
+
+    // ================= komentar =================
+    private void showComments(boolean on) {
+        commentsPane.setVisibility(on ? View.VISIBLE : View.GONE);
+        lv.setVisibility(on ? View.GONE : View.VISIBLE);
+    }
+
+    private void loadComments() {
+        final int g = gen;
+        final String url = PlayerHolder.url;
+        new Thread(() -> {
+            try {
+                Object ci = Class.forName("org.schabi.newpipe.extractor.comments.CommentsInfo")
+                        .getMethod("getInfo", String.class).invoke(null, url);
+                List<?> list = (List<?>) Rf.call(ci, "getRelatedItems");
+                final List<String[]> rows = new ArrayList<>();
+                for (Object it : list) {
+                    String likes = "", date = "";
+                    try { likes = Rf.str(Rf.call(it, "getLikeCount")); } catch (Exception ignored) { }
+                    try { date = Rf.str(Rf.call(it, "getTextualUploadDate")); } catch (Exception ignored) { }
+                    String body = Rf.text(Rf.call(it, "getCommentText"));
+                    if (body.contains("<")) body = Html.fromHtml(body, 0).toString();
+                    rows.add(new String[]{Rf.str(Rf.call(it, "getUploaderName")), date, body, likes.equals("-1") ? "" : likes});
+                }
+                runOnUiThread(() -> {
+                    if (g != gen) return;
+                    comments.clear(); comments.addAll(rows); cAdapter.notifyDataSetChanged();
+                    cCount.setText("Komentar  " + rows.size() + (rows.size() >= 20 ? "+" : ""));
+                    cPreview.setText(rows.isEmpty() ? "Belum ada komentar" : rows.get(0)[0] + ": " + rows.get(0)[2]);
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> { if (g == gen) cPreview.setText("Komentar tidak tersedia"); });
+            }
+        }).start();
+    }
+
+    // ================= unduh =================
+    private void download() {
+        if (info == null) { Toast.makeText(this, "Belum siap", Toast.LENGTH_SHORT).show(); return; }
+        String[] opts = {"Video – simpan di aplikasi (seperti YouTube)", "Video – simpan sebagai file di Download", "Audio saja – file di Download"};
+        new AlertDialog.Builder(this).setTitle("Unduh").setItems(opts, (dlg, i) -> startDownload(i)).show();
+    }
+
+    private void startDownload(int mode) {
+        try {
+            String url, ext;
+            if (mode == 2) {
+                org.schabi.newpipe.extractor.stream.AudioStream best = null;
+                for (org.schabi.newpipe.extractor.stream.AudioStream s : info.getAudioStreams())
+                    if (best == null || s.getAverageBitrate() > best.getAverageBitrate()) best = s;
+                if (best == null) { Toast.makeText(this, "Audio tidak tersedia", Toast.LENGTH_SHORT).show(); return; }
+                url = best.getContent(); ext = ".m4a";
+            } else {
+                VideoStream best = null;
+                for (VideoStream s : info.getVideoStreams()) if (best == null || s.getHeight() > best.getHeight()) best = s;
+                if (best == null) { Toast.makeText(this, "Stream video gabungan tidak tersedia", Toast.LENGTH_SHORT).show(); return; }
+                url = best.getContent(); ext = ".mp4";
+            }
+            String fname = info.getName().replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
+            if (fname.isEmpty()) fname = "video";
+            fname += ext;
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
+                    .setTitle(info.getName()).addRequestHeader("User-Agent", Net.UA)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            if (mode == 0) {
+                r.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_MOVIES, fname);
+                String path = new File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), fname).getAbsolutePath();
+                Store.addFront(this, "downloads", new Video(path, info.getName(), info.getUploaderName(),
+                        PlayerHolder.thumb, "Unduhan", Cards.dur(info.getDuration()), "d"), 200);
+            } else r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fname);
+            ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+            Toast.makeText(this, "Mengunduh… lihat notifikasi", Toast.LENGTH_LONG).show();
+        } catch (Throwable e) { Toast.makeText(this, "Unduhan gagal: " + e, Toast.LENGTH_LONG).show(); }
+    }
+
+    // ================= layar penuh / rotasi / PiP =================
     private void setFs(boolean on) {
         if (fs == on) return;
         fs = on;
+        ctl.setFullscreen(on);
         if (on) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             h.postDelayed(() -> { if (!fs) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); }, 1500);
         }
-        lv.setVisibility(on ? View.GONE : View.VISIBLE);
+        lv.setVisibility(on ? View.GONE : (commentsPane.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        commentsPane.setVisibility(on ? View.GONE : commentsPane.getVisibility());
         box.setLayoutParams(new LinearLayout.LayoutParams(-1, on ? -1 : playerH));
         getWindow().getDecorView().setSystemUiVisibility(on
                 ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
@@ -405,10 +672,14 @@ public class PlayerActivity extends Activity {
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        if (!inPip) setFs(c.orientation == Configuration.ORIENTATION_LANDSCAPE);   // putar HP = layar penuh otomatis
+        if (!inPip) setFs(c.orientation == Configuration.ORIENTATION_LANDSCAPE);
     }
 
-    @Override public void onBackPressed() { if (fs) setFs(false); else super.onBackPressed(); }
+    @Override public void onBackPressed() {
+        if (fs) setFs(false);
+        else if (commentsPane.getVisibility() == View.VISIBLE) showComments(false);
+        else minimizeNow();   // seperti YouTube: Back = jadi mini player
+    }
 
     @Override protected void onUserLeaveHint() {
         if (Build.VERSION.SDK_INT >= 26 && player != null && player.isPlaying())
@@ -418,13 +689,25 @@ public class PlayerActivity extends Activity {
     @Override public void onPictureInPictureModeChanged(boolean in, Configuration c) {
         super.onPictureInPictureModeChanged(in, c);
         inPip = in;
-        pv.setUseController(!in);
+        ctl.setVisibility(in ? View.GONE : View.VISIBLE);
         lv.setVisibility(in || fs ? View.GONE : View.VISIBLE);
     }
 
     @Override protected void onDestroy() {
         player.removeListener(ended);
         pv.setPlayer(null);
-        super.onDestroy();   // pemutar tetap jalan di latar
+        super.onDestroy();   // pemutar tetap jalan di latar / mini player
+    }
+}
+
+/** Gaya tombol berlangganan. */
+final class GradientDrawable2 {
+    private GradientDrawable2() { }
+    static void apply(TextView t, boolean on, float d) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(40 * d);
+        g.setColor(on ? 0x55FFFFFF : 0xFFFFFFFF);
+        t.setBackground(g);
+        t.setTextColor(on ? 0xFFFFFFFF : 0xFF04121F);
     }
 }

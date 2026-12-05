@@ -6,6 +6,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:textColor">#FFFFFF</item>
     </style>
+    <style name="PlayerTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <color name="bg">#04121F</color>
     <color name="red">#FF0033</color>
     <color name="icon_bg">#FF0033</color>

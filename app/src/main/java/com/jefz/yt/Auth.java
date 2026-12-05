@@ -12,7 +12,7 @@ import java.util.*;
 
 import okhttp3.*;
 
-/** Login Google (cookie dari WebView) + ambil Beranda/Langganan lewat API internal YouTube. */
+/** Login Google (cookie dari WebView) + API internal YouTube (browse, search, next, like, subscribe). */
 public final class Auth {
     private Auth() { }
 
@@ -34,20 +34,22 @@ public final class Auth {
         String sid = cv(ck, "SAPISID");
         if (sid == null) sid = cv(ck, "__Secure-3PAPISID");
         long ts = System.currentTimeMillis() / 1000;
-        MessageDigest md = MessageDigest.getInstance("SHA-1");
-        byte[] h = md.digest((ts + " " + sid + " https://www.youtube.com").getBytes("UTF-8"));
+        byte[] h = MessageDigest.getInstance("SHA-1").digest((ts + " " + sid + " https://www.youtube.com").getBytes("UTF-8"));
         StringBuilder sb = new StringBuilder();
         for (byte x : h) sb.append(String.format("%02x", x));
         return "SAPISIDHASH " + ts + "_" + sb;
     }
 
     public static final class Page {
-        public final List<Video> items; public final String next;
-        Page(List<Video> i, String n) { items = i; next = n; }
+        public final List<Video> items; public final String next, title, avatar, subs;
+        Page(List<Video> i, String n, String t, String a, String s) { items = i; next = n; title = t; avatar = a; subs = s; }
     }
 
-    /** Panggil endpoint InnerTube (browse / search). extra: browseId, query, params, continuation. */
-    public static Page page(Context c, String endpoint, JSONObject extra) throws Exception {
+    public static Page pageOf(List<Video> l, String n) { return new Page(l, n, null, null, null); }
+
+    /** Panggil endpoint InnerTube dan kembalikan JSON mentah. */
+    public static String raw(Context c, String endpoint, JSONObject extra, boolean needLogin) throws Exception {
+        if (needLogin && !loggedIn(c)) throw new IOException("Login dulu");
         JSONObject cl = new JSONObject().put("clientName", "WEB").put("clientVersion", "2.20240701.00.00")
                 .put("hl", "id").put("gl", "ID");
         JSONObject body = new JSONObject().put("context", new JSONObject().put("client", cl));
@@ -63,38 +65,81 @@ public final class Auth {
         }
         try (Response res = Net.CLIENT.newCall(rb.build()).execute()) {
             if (!res.isSuccessful()) throw new IOException("HTTP " + res.code() + (loggedIn(c) ? " (login kadaluarsa? coba login ulang)" : ""));
-            List<Video> out = new ArrayList<>();
-            String[] tok = {null};
-            walk(new JSONObject(res.body().string()), out, new HashSet<>(), tok);
-            return new Page(out, tok[0]);
+            return res.body().string();
         }
     }
 
-    public static Page pageOf(List<Video> l, String n) { return new Page(l, n); }
+    public static Page page(Context c, String endpoint, JSONObject extra) throws Exception {
+        String s = raw(c, endpoint, extra, false);
+        List<Video> out = new ArrayList<>();
+        String[] st = new String[4];   // 0 token, 1 judul channel, 2 avatar, 3 jumlah subscriber
+        walk(new JSONObject(s), out, new HashSet<>(), st);
+        return new Page(out, st[0], st[1], st[2], st[3]);
+    }
 
     public static Page browse(Context c, String browseId) throws Exception {
         return page(c, "browse", new JSONObject().put("browseId", browseId));
     }
 
-    private static void walk(Object o, List<Video> out, Set<String> seen, String[] tok) {
+    private static String lastUrl(JSONObject th) {
+        JSONArray a = th == null ? null : th.optJSONArray("thumbnails");
+        return a != null && a.length() > 0 ? a.optJSONObject(a.length() - 1).optString("url") : "";
+    }
+
+    private static String ytimg(String id) { return "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
+
+    private static void walk(Object o, List<Video> out, Set<String> seen, String[] st) {
         if (o instanceof JSONObject) {
             JSONObject j = (JSONObject) o;
             JSONObject v = j.optJSONObject("videoRenderer");
-            if (v != null && seen.add(v.optString("videoId"))) {
-                JSONArray th = v.optJSONObject("thumbnail") != null ? v.optJSONObject("thumbnail").optJSONArray("thumbnails") : null;
-                String tu = th != null && th.length() > 0 ? th.optJSONObject(th.length() - 1).optString("url") : "";
-                String ch = txt(v.optJSONObject("ownerText"));
-                if (ch.isEmpty()) ch = txt(v.optJSONObject("longBylineText"));
-                String meta = txt(v.optJSONObject("viewCountText"));
-                String pub = txt(v.optJSONObject("publishedTimeText"));
-                if (!pub.isEmpty()) meta += (meta.isEmpty() ? "" : " • ") + pub;
-                out.add(new Video(v.optString("videoId"), txt(v.optJSONObject("title")), ch, tu, meta, txt(v.optJSONObject("lengthText"))));
+            if (v == null) v = j.optJSONObject("playlistVideoRenderer");
+            if (v == null) v = j.optJSONObject("playlistPanelVideoRenderer");
+            if (v != null) {
+                String id = v.optString("videoId");
+                if (!id.isEmpty() && seen.add(id)) {
+                    String ch = txt(v.optJSONObject("ownerText"));
+                    if (ch.isEmpty()) ch = txt(v.optJSONObject("longBylineText"));
+                    if (ch.isEmpty()) ch = txt(v.optJSONObject("shortBylineText"));
+                    String meta = txt(v.optJSONObject("viewCountText"));
+                    String pub = txt(v.optJSONObject("publishedTimeText"));
+                    if (!pub.isEmpty()) meta += (meta.isEmpty() ? "" : " • ") + pub;
+                    String t = lastUrl(v.optJSONObject("thumbnail"));
+                    String d = txt(v.optJSONObject("lengthText"));
+                    out.add(new Video(id, txt(v.optJSONObject("title")), ch, t.isEmpty() ? ytimg(id) : t, meta, d));
+                }
+                return;
+            }
+            JSONObject pl = j.optJSONObject("playlistRenderer");
+            if (pl != null) {
+                String id = pl.optString("playlistId");
+                JSONArray tn = pl.optJSONArray("thumbnails");
+                String t = tn != null && tn.length() > 0 ? lastUrl(tn.optJSONObject(0)) : "";
+                if (!id.isEmpty() && seen.add(id))
+                    out.add(new Video(id, txt(pl.optJSONObject("title")), txt(pl.optJSONObject("shortBylineText")), t,
+                            pl.optString("videoCount").isEmpty() ? "" : pl.optString("videoCount") + " video", "", "p"));
+                return;
+            }
+            JSONObject reel = j.optJSONObject("reelItemRenderer");
+            if (reel != null) {
+                String id = reel.optString("videoId");
+                if (!id.isEmpty() && seen.add(id))
+                    out.add(new Video(id, txt(reel.optJSONObject("headline")), "", ytimg(id), txt(reel.optJSONObject("viewCountText")), "", "s"));
+                return;
+            }
+            JSONObject sl = j.optJSONObject("shortsLockupViewModel");
+            if (sl != null) {
+                Object id = p(sl, "onTap", "innertubeCommand", "reelWatchEndpoint", "videoId");
+                Object t = p(sl, "overlayMetadata", "primaryText", "content");
+                Object vw = p(sl, "overlayMetadata", "secondaryText", "content");
+                if (id != null && seen.add(id.toString()))
+                    out.add(new Video(id.toString(), t == null ? "" : t.toString(), "", ytimg(id.toString()), vw == null ? "" : vw.toString(), "", "s"));
                 return;
             }
             JSONObject lv = j.optJSONObject("lockupViewModel");
             if (lv != null) {
-                String id = lv.optString("contentId");
-                if ("LOCKUP_CONTENT_TYPE_VIDEO".equals(lv.optString("contentType")) && !id.isEmpty() && seen.add(id)) {
+                String id = lv.optString("contentId"), ty = lv.optString("contentType");
+                boolean isV = "LOCKUP_CONTENT_TYPE_VIDEO".equals(ty), isP = "LOCKUP_CONTENT_TYPE_PLAYLIST".equals(ty);
+                if ((isV || isP) && !id.isEmpty() && seen.add(id)) {
                     Object t = p(lv, "metadata", "lockupMetadataViewModel", "title", "content");
                     Object ch = p(lv, "metadata", "lockupMetadataViewModel", "metadata", "contentMetadataViewModel",
                             "metadataRows", "#0", "metadataParts", "#0", "text", "content");
@@ -108,18 +153,32 @@ public final class Auth {
                             if (x != null) mt.append(mt.length() > 0 ? " • " : "").append(x);
                         }
                     }
-                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(),
-                            "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", mt.toString(), ""));
+                    String th = ytimg(id);
+                    if (isP) {
+                        Object u = p(lv, "contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel", "image", "sources", "#0", "url");
+                        th = u != null ? u.toString() : (id.startsWith("RD") && id.length() == 13 ? ytimg(id.substring(2)) : "");
+                    }
+                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(), th, mt.toString(), "", isP ? "p" : "v"));
                 }
                 return;
             }
+            JSONObject cm = j.optJSONObject("channelMetadataRenderer");
+            if (cm != null) {
+                st[1] = cm.optString("title");
+                JSONObject av = cm.optJSONObject("avatar");
+                if (av != null) st[2] = lastUrl(av);
+            }
+            if (j.has("subscriberCountText") && st[3] == null) {
+                JSONObject sc = j.optJSONObject("subscriberCountText");
+                if (sc != null) st[3] = txt(sc);
+            }
             JSONObject cc = j.optJSONObject("continuationCommand");
-            if (cc != null && !cc.optString("token").isEmpty()) tok[0] = cc.optString("token");
+            if (cc != null && !cc.optString("token").isEmpty()) st[0] = cc.optString("token");
             Iterator<String> k = j.keys();
-            while (k.hasNext()) walk(j.opt(k.next()), out, seen, tok);
+            while (k.hasNext()) walk(j.opt(k.next()), out, seen, st);
         } else if (o instanceof JSONArray) {
             JSONArray a = (JSONArray) o;
-            for (int i = 0; i < a.length(); i++) walk(a.opt(i), out, seen, tok);
+            for (int i = 0; i < a.length(); i++) walk(a.opt(i), out, seen, st);
         }
     }
 

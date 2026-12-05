@@ -1,89 +1,128 @@
 package com.jefz.yt;
 
 import android.app.Activity;
-import android.content.Intent;
-import android.graphics.PorterDuff;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.*;
+
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.resource.bitmap.CircleCrop;
 
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
-
-/** Daftar video sebuah channel (tab Video) dengan scroll tanpa batas. */
+/** Halaman channel: avatar, nama, jumlah subscriber, tombol berlangganan, tab Video/Shorts/Live/Playlist. */
 public class ChannelActivity extends Activity {
-    private final List<Video> items = new ArrayList<>();
-    private BaseAdapter adapter;
-    private ProgressBar pb;
-    private String token, channelId;
-    private boolean loading;
+    private static final String[] TABS = {"Video", "Shorts", "Live", "Playlist"};
+    private static final String[] PARAMS = {"EgZ2aWRlb3PyBgQKAjoA", "EgZzaG9ydHPyBgUKA5oBAA==", "EgdzdHJlYW1z8gYECgJ6AA==", "EglwbGF5bGlzdHPyBgQKAkIA"};
+    private FeedList fl;
+    private ImageView avatar;
+    private TextView name, subs, subBtn;
+    private TextView[] tabViews = new TextView[4];
+    private String channelId;
+    private boolean subscribed;
     private float d;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Net.init();
         d = getResources().getDisplayMetrics().density;
+        final int p = Math.round(12 * d);
         channelId = getIntent().getStringExtra("id");
-        String name = getIntent().getStringExtra("name");
 
         FrameLayout stack = new FrameLayout(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
-        int p = Math.round(12 * d);
         root.setPadding(p, p / 2, p, 0);
-        TextView t = new TextView(this);
-        t.setText(name == null ? "Channel" : name); t.setTextColor(0xFFFFFFFF); t.setTextSize(20);
-        t.setPadding(p, p, p, p); t.setBackground(Net.pane(20, d));
-        root.addView(t, new LinearLayout.LayoutParams(-1, -2));
-        ListView lv = new ListView(this);
-        lv.setDivider(null); lv.setDividerHeight(p);
-        lv.setClipToPadding(false); lv.setPadding(0, p, 0, p);
-        adapter = new BaseAdapter() {
-            public int getCount() { return items.size(); }
-            public Object getItem(int i) { return items.get(i); }
-            public long getItemId(int i) { return i; }
-            public View getView(int i, View cv, ViewGroup g) { return Cards.card(ChannelActivity.this, items.get(i), d); }
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(p, p, p, p);
+        head.setBackground(Net.pane(24, d));
+        avatar = new ImageView(this);
+        int av = Math.round(64 * d);
+        head.addView(avatar, new LinearLayout.LayoutParams(av, av));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(p, 0, p, 0);
+        name = new TextView(this);
+        name.setTextColor(0xFFFFFFFF); name.setTextSize(19); name.setMaxLines(2);
+        name.setText(getIntent().getStringExtra("name"));
+        subs = new TextView(this);
+        subs.setTextColor(0xFFCFE6F5); subs.setTextSize(12);
+        tx.addView(name); tx.addView(subs);
+        head.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
+        subBtn = new TextView(this);
+        subBtn.setText("Berlangganan"); subBtn.setTextColor(0xFF04121F); subBtn.setTextSize(13);
+        subBtn.setPadding(p + 4, p - 2, p + 4, p - 2);
+        setSubStyle();
+        subBtn.setOnClickListener(v -> toggleSub());
+        head.addView(subBtn);
+        root.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        String av0 = getIntent().getStringExtra("avatar");
+        if (av0 != null && !av0.isEmpty()) setAvatar(av0);
+
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs = new LinearLayout(this);
+        for (int i = 0; i < TABS.length; i++) {
+            final int idx = i;
+            TextView t = new TextView(this);
+            t.setText(TABS[i]); t.setTextColor(0xFFFFFFFF); t.setTextSize(14);
+            t.setPadding(p + 6, p - 2, p + 6, p - 2);
+            t.setOnClickListener(v -> select(idx));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(0, p, p / 2, 0);
+            tabs.addView(t, lp);
+            tabViews[i] = t;
+        }
+        hs.addView(tabs);
+        root.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+
+        fl = new FeedList(this, d);
+        fl.lv.setPadding(0, p, 0, p);
+        fl.onPage = (pg, first) -> {
+            if (pg.title != null && !pg.title.isEmpty()) name.setText(pg.title);
+            if (pg.avatar != null && !pg.avatar.isEmpty() && avatar.getDrawable() == null) setAvatar(pg.avatar);
+            if (pg.subs != null) subs.setText(pg.subs);
         };
-        lv.setAdapter(adapter);
-        lv.setOnItemClickListener((pp, v, i, id) ->
-                startActivity(new Intent(this, PlayerActivity.class).setData(Uri.parse(items.get(i).url()))));
-        lv.setOnScrollListener(new AbsListView.OnScrollListener() {
-            public void onScrollStateChanged(AbsListView v, int s) { }
-            public void onScroll(AbsListView v, int first, int vis, int total) {
-                if (token != null && !loading && first + vis >= total - 3) load();
-            }
-        });
-        root.addView(lv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(fl.lv, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
-        pb = new ProgressBar(this);
-        pb.getIndeterminateDrawable().setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
-        stack.addView(pb, new FrameLayout.LayoutParams(Math.round(44 * d), Math.round(44 * d), Gravity.CENTER));
+        stack.addView(fl.pb, fl.pbParams(d));
         setContentView(Net.wrap(this, stack));
-        load();
+        select(0);
     }
 
-    private void load() {
-        loading = true;
-        final String tk = token;
+    private void setAvatar(String url) { Glide.with(this).load(url).transform(new CircleCrop()).into(avatar); }
+
+    private void select(int i) {
+        for (int k = 0; k < tabViews.length; k++) {
+            tabViews[k].setBackground(Net.pane(20, d));
+            tabViews[k].setAlpha(k == i ? 1f : 0.6f);
+        }
+        fl.load(FeedList.browse(this, channelId, PARAMS[i]));
+    }
+
+    private void setSubStyle() {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(40 * d);
+        g.setColor(subscribed ? 0x55FFFFFF : 0xFFFFFFFF);
+        subBtn.setBackground(g);
+        subBtn.setTextColor(subscribed ? 0xFFFFFFFF : 0xFF04121F);
+        subBtn.setText(subscribed ? "Berlangganan ✓" : "Berlangganan");
+    }
+
+    private void toggleSub() {
+        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Login dulu", Toast.LENGTH_SHORT).show(); return; }
+        final boolean target = !subscribed;
+        subscribed = target; setSubStyle();
         new Thread(() -> {
             try {
-                JSONObject ex = tk == null
-                        ? new JSONObject().put("browseId", channelId).put("params", "EgZ2aWRlb3PyBgQKAjoA")  // tab "Video"
-                        : new JSONObject().put("continuation", tk);
-                final Auth.Page pg = Auth.page(this, "browse", ex);
-                runOnUiThread(() -> {
-                    items.addAll(pg.items); token = pg.next;
-                    adapter.notifyDataSetChanged(); pb.setVisibility(View.GONE); loading = false;
-                });
+                Auth.raw(this, target ? "subscription/subscribe" : "subscription/unsubscribe",
+                        new JSONObject().put("channelIds", new org.json.JSONArray().put(channelId)), true);
             } catch (Throwable e) {
-                runOnUiThread(() -> { pb.setVisibility(View.GONE); loading = false; token = null;
-                    Toast.makeText(this, "Gagal memuat channel: " + e, Toast.LENGTH_LONG).show(); });
+                runOnUiThread(() -> { subscribed = !target; setSubStyle(); Toast.makeText(this, "Gagal: " + e, Toast.LENGTH_LONG).show(); });
             }
         }).start();
     }

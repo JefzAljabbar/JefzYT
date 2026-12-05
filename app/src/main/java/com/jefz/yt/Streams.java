@@ -1,0 +1,74 @@
+package com.jefz.yt;
+
+import android.content.Context;
+import android.net.Uri;
+
+import androidx.media3.common.MediaItem;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
+
+import org.schabi.newpipe.extractor.MediaFormat;
+import org.schabi.newpipe.extractor.stream.AudioStream;
+import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.extractor.stream.VideoStream;
+
+import java.util.*;
+
+/** Memilih stream & membangun sumber media (HTTP/2 lewat OkHttp supaya cepat). */
+final class Streams {
+    private Streams() { }
+
+    static TreeSet<Integer> heights(StreamInfo si) {
+        TreeSet<Integer> hs = new TreeSet<>(Collections.reverseOrder());
+        for (VideoStream s : si.getVideoOnlyStreams()) if (s.getHeight() <= 1080) hs.add(s.getHeight());
+        if (hs.isEmpty()) for (VideoStream s : si.getVideoStreams()) hs.add(s.getHeight());
+        return hs;
+    }
+
+    private static long need(int h) {   // perkiraan bit/detik yang dibutuhkan
+        if (h >= 1080) return 5_000_000; if (h >= 720) return 2_800_000; if (h >= 480) return 1_400_000;
+        if (h >= 360) return 800_000; if (h >= 240) return 400_000; return 200_000;
+    }
+
+    /** Tinggi video yang dipakai: manual (tersimpan) atau otomatis menurut kecepatan jaringan. */
+    static int chooseHeight(Context c, StreamInfo si) {
+        String q = Store.quality(c);
+        if (!q.equals("auto")) { try { return Integer.parseInt(q); } catch (Exception ignored) { } }
+        long bps = DefaultBandwidthMeter.getSingletonInstance(c).getBitrateEstimate();
+        TreeSet<Integer> hs = heights(si);
+        int last = 360;
+        for (int h : hs) { last = h; if (need(h) * 1.4 <= bps) return h; }
+        return last;
+    }
+
+    static MediaSource build(StreamInfo si, int maxH) {
+        OkHttpDataSource.Factory df = new OkHttpDataSource.Factory(Net.CLIENT).setUserAgent(Net.UA);
+        ProgressiveMediaSource.Factory f = new ProgressiveMediaSource.Factory(df);
+        VideoStream v = null;
+        for (VideoStream s : si.getVideoOnlyStreams()) {
+            if (s.getHeight() > maxH) continue;
+            if (v == null || s.getHeight() > v.getHeight()
+                    || (s.getHeight() == v.getHeight() && s.getFormat() == MediaFormat.MPEG_4 && v.getFormat() != MediaFormat.MPEG_4)) v = s;
+        }
+        AudioStream a = null;
+        for (AudioStream s : si.getAudioStreams()) {
+            boolean m4a = s.getFormat() == MediaFormat.M4A;
+            if (a == null || (m4a && a.getFormat() != MediaFormat.M4A)
+                    || (m4a == (a.getFormat() == MediaFormat.M4A) && s.getAverageBitrate() > a.getAverageBitrate())) a = s;
+        }
+        if (v != null && a != null) {
+            return new MergingMediaSource(
+                    f.createMediaSource(MediaItem.fromUri(Uri.parse(v.getContent()))),
+                    f.createMediaSource(MediaItem.fromUri(Uri.parse(a.getContent()))));
+        }
+        return f.createMediaSource(MediaItem.fromUri(Uri.parse(si.getVideoStreams().get(0).getContent())));
+    }
+
+    static MediaSource file(String path) {
+        return new ProgressiveMediaSource.Factory(new androidx.media3.datasource.DefaultDataSource.Factory(Net.ctx))
+                .createMediaSource(MediaItem.fromUri(Uri.fromFile(new java.io.File(path))));
+    }
+}
