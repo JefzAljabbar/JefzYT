@@ -42,11 +42,16 @@ public final class Net extends Downloader {
             b.removeHeader(e.getKey());
             for (String v : e.getValue()) b.addHeader(e.getKey(), v);
         }
-        if (ctx != null && r.url().contains("youtube.com") && Auth.loggedIn(ctx)) {
+        String url = r.url();
+        boolean yt = url.contains("youtube.com") || url.contains("youtubei.googleapis.com");
+        if (ctx != null && yt && Auth.loggedIn(ctx)) {
             // pakai sesi login supaya tidak diblokir "Sign in to confirm you're not a bot"
             String ck = Auth.cookie(ctx);
-            b.header("Cookie", ck).header("X-Goog-AuthUser", "0").header("X-Origin", "https://www.youtube.com");
-            try { b.header("Authorization", Auth.sapisidHash(ck)); } catch (Exception ignored) { }
+            b.header("Cookie", ck);
+            if (url.contains("youtube.com")) {
+                b.header("X-Goog-AuthUser", "0").header("X-Origin", "https://www.youtube.com");
+                try { b.header("Authorization", Auth.sapisidHash(ck)); } catch (Exception ignored) { }
+            }
         }
         okhttp3.Response res = CLIENT.newCall(b.build()).execute();
         if (res.code() == 429) { res.close(); throw new ReCaptchaException("captcha", r.url()); }
