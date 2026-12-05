@@ -12,6 +12,7 @@ import java.io.StringWriter;
 public class JApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
+        Net.ctx = this;
         final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             try {

@@ -123,7 +123,7 @@ public class PlayerActivity extends Activity {
                 final StreamInfo si = StreamInfo.getInfo(u);
                 runOnUiThread(() -> { PlayerHolder.url = u; PlayerHolder.info = si; bind(si, true); });
             } catch (Throwable e) {
-                runOnUiThread(() -> title.setText("Gagal memuat: " + e));
+                runOnUiThread(() -> title.setText((Auth.loggedIn(this) ? "" : "Login dulu lewat tombol Login di beranda (YouTube memblokir akses anonim).\n\n") + "Gagal memuat: " + e));
             }
         }).start();
     }

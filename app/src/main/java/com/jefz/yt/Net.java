@@ -23,6 +23,7 @@ import okhttp3.RequestBody;
 /** Downloader untuk NewPipeExtractor + helper tema kaca. */
 public final class Net extends Downloader {
     public static final String UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0";
+    public static android.content.Context ctx;
     private static Net inst;
     public static final OkHttpClient CLIENT = new OkHttpClient();
 
@@ -40,6 +41,12 @@ public final class Net extends Downloader {
         for (Map.Entry<String, List<String>> e : r.headers().entrySet()) {
             b.removeHeader(e.getKey());
             for (String v : e.getValue()) b.addHeader(e.getKey(), v);
+        }
+        if (ctx != null && r.url().contains("youtube.com") && Auth.loggedIn(ctx)) {
+            // pakai sesi login supaya tidak diblokir "Sign in to confirm you're not a bot"
+            String ck = Auth.cookie(ctx);
+            b.header("Cookie", ck).header("X-Goog-AuthUser", "0").header("X-Origin", "https://www.youtube.com");
+            try { b.header("Authorization", Auth.sapisidHash(ck)); } catch (Exception ignored) { }
         }
         okhttp3.Response res = CLIENT.newCall(b.build()).execute();
         if (res.code() == 429) { res.close(); throw new ReCaptchaException("captcha", r.url()); }

@@ -30,7 +30,7 @@ public final class Auth {
         return null;
     }
 
-    private static String sapisidHash(String ck) throws Exception {
+    static String sapisidHash(String ck) throws Exception {
         String sid = cv(ck, "SAPISID");
         if (sid == null) sid = cv(ck, "__Secure-3PAPISID");
         long ts = System.currentTimeMillis() / 1000;
@@ -71,12 +71,34 @@ public final class Auth {
                 out.add(new Video(v.optString("videoId"), txt(v.optJSONObject("title")), ch, tu));
                 return;
             }
+            JSONObject lv = j.optJSONObject("lockupViewModel");
+            if (lv != null) {
+                String id = lv.optString("contentId");
+                if ("LOCKUP_CONTENT_TYPE_VIDEO".equals(lv.optString("contentType")) && !id.isEmpty() && seen.add(id)) {
+                    Object t = p(lv, "metadata", "lockupMetadataViewModel", "title", "content");
+                    Object ch = p(lv, "metadata", "lockupMetadataViewModel", "metadata", "contentMetadataViewModel",
+                            "metadataRows", "#0", "metadataParts", "#0", "text", "content");
+                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(),
+                            "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"));
+                }
+                return;
+            }
             Iterator<String> k = j.keys();
             while (k.hasNext()) walk(j.opt(k.next()), out, seen);
         } else if (o instanceof JSONArray) {
             JSONArray a = (JSONArray) o;
             for (int i = 0; i < a.length(); i++) walk(a.opt(i), out, seen);
         }
+    }
+
+    private static Object p(Object o, String... ks) {
+        try {
+            for (String k : ks) {
+                if (o == null) return null;
+                o = k.startsWith("#") ? ((JSONArray) o).opt(Integer.parseInt(k.substring(1))) : ((JSONObject) o).opt(k);
+            }
+            return o;
+        } catch (Exception e) { return null; }
     }
 
     private static String txt(JSONObject o) {
