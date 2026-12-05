@@ -41,25 +41,42 @@ public final class Auth {
         return "SAPISIDHASH " + ts + "_" + sb;
     }
 
-    /** browseId: FEwhat_to_watch (beranda) atau FEsubscriptions (langganan). */
-    public static List<Video> browse(Context c, String browseId) throws Exception {
-        String ck = cookie(c);
-        String json = "{\"context\":{\"client\":{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240701.00.00\",\"hl\":\"id\",\"gl\":\"ID\"}},\"browseId\":\"" + browseId + "\"}";
-        Request r = new Request.Builder().url("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false")
-                .post(RequestBody.create(json, MediaType.parse("application/json")))
-                .header("User-Agent", Net.UA).header("Cookie", ck)
-                .header("Authorization", sapisidHash(ck))
-                .header("Origin", "https://www.youtube.com").header("X-Origin", "https://www.youtube.com")
-                .header("X-Goog-AuthUser", "0").build();
-        try (Response res = Net.CLIENT.newCall(r).execute()) {
-            if (!res.isSuccessful()) throw new IOException("HTTP " + res.code() + " (login kadaluarsa? coba login ulang)");
+    public static final class Page {
+        public final List<Video> items; public final String next;
+        Page(List<Video> i, String n) { items = i; next = n; }
+    }
+
+    /** Panggil endpoint InnerTube (browse / search). extra: browseId, query, params, continuation. */
+    public static Page page(Context c, String endpoint, JSONObject extra) throws Exception {
+        JSONObject cl = new JSONObject().put("clientName", "WEB").put("clientVersion", "2.20240701.00.00")
+                .put("hl", "id").put("gl", "ID");
+        JSONObject body = new JSONObject().put("context", new JSONObject().put("client", cl));
+        Iterator<String> k = extra.keys();
+        while (k.hasNext()) { String key = k.next(); body.put(key, extra.get(key)); }
+        Request.Builder rb = new Request.Builder().url("https://www.youtube.com/youtubei/v1/" + endpoint + "?prettyPrint=false")
+                .post(RequestBody.create(body.toString(), MediaType.parse("application/json")))
+                .header("User-Agent", Net.UA).header("Origin", "https://www.youtube.com");
+        if (loggedIn(c)) {
+            String ck = cookie(c);
+            rb.header("Cookie", ck).header("Authorization", sapisidHash(ck))
+              .header("X-Origin", "https://www.youtube.com").header("X-Goog-AuthUser", "0");
+        }
+        try (Response res = Net.CLIENT.newCall(rb.build()).execute()) {
+            if (!res.isSuccessful()) throw new IOException("HTTP " + res.code() + (loggedIn(c) ? " (login kadaluarsa? coba login ulang)" : ""));
             List<Video> out = new ArrayList<>();
-            walk(new JSONObject(res.body().string()), out, new HashSet<>());
-            return out;
+            String[] tok = {null};
+            walk(new JSONObject(res.body().string()), out, new HashSet<>(), tok);
+            return new Page(out, tok[0]);
         }
     }
 
-    private static void walk(Object o, List<Video> out, Set<String> seen) {
+    public static Page pageOf(List<Video> l, String n) { return new Page(l, n); }
+
+    public static Page browse(Context c, String browseId) throws Exception {
+        return page(c, "browse", new JSONObject().put("browseId", browseId));
+    }
+
+    private static void walk(Object o, List<Video> out, Set<String> seen, String[] tok) {
         if (o instanceof JSONObject) {
             JSONObject j = (JSONObject) o;
             JSONObject v = j.optJSONObject("videoRenderer");
@@ -96,11 +113,13 @@ public final class Auth {
                 }
                 return;
             }
+            JSONObject cc = j.optJSONObject("continuationCommand");
+            if (cc != null && !cc.optString("token").isEmpty()) tok[0] = cc.optString("token");
             Iterator<String> k = j.keys();
-            while (k.hasNext()) walk(j.opt(k.next()), out, seen);
+            while (k.hasNext()) walk(j.opt(k.next()), out, seen, tok);
         } else if (o instanceof JSONArray) {
             JSONArray a = (JSONArray) o;
-            for (int i = 0; i < a.length(); i++) walk(a.opt(i), out, seen);
+            for (int i = 0; i < a.length(); i++) walk(a.opt(i), out, seen, tok);
         }
     }
 

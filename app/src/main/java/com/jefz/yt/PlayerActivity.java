@@ -30,7 +30,6 @@ import androidx.media3.ui.PlayerView;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.stream.AudioStream;
-import org.schabi.newpipe.extractor.stream.Description;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.VideoStream;
@@ -112,12 +111,16 @@ public class PlayerActivity extends Activity {
         LinearLayout chips = new LinearLayout(this);
         chips.addView(chip("Kualitas ▾", v -> pickQuality()));
         chips.addView(chip("Kecepatan ▾", v -> pickSpeed()), mlp());
+        chips.addView(chip("Komentar", v -> showComments()), mlp());
         chips.addView(chip("Bagikan", v -> share()), mlp());
         desc = new TextView(this);
         desc.setTextColor(0xFFE3F1FA); desc.setTextSize(13); desc.setMaxLines(3);
         desc.setPadding(dp(12), dp(10), dp(12), dp(10)); desc.setBackground(Net.pane(14, d)); desc.setVisibility(View.GONE);
         desc.setOnClickListener(v -> { descOpen = !descOpen; desc.setMaxLines(descOpen ? 200 : 3); });
-        header.addView(title); header.addView(sub); header.addView(chips);
+        sub.setOnClickListener(v -> openChannel());
+        header.addView(title); header.addView(sub);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false); hs.addView(chips); header.addView(hs);
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
         dl.topMargin = dp(10);
         header.addView(desc, dl);
@@ -255,10 +258,9 @@ public class PlayerActivity extends Activity {
         title.setText(si.getName());
         sub.setText(si.getUploaderName() + (si.getViewCount() >= 0 ? "  •  " + Cards.count(si.getViewCount()) + " x ditonton" : ""));
         try {
-            Description ds = si.getDescription();
-            String c = ds == null ? "" : ds.getContent();
-            if (c != null && !c.trim().isEmpty()) {
-                desc.setText(ds.getType() == Description.HTML ? Html.fromHtml(c, 0) : c);
+            String c = Rf.text(si.getDescription());
+            if (!c.trim().isEmpty()) {
+                desc.setText(c.contains("<") || c.contains("&") ? Html.fromHtml(c.replace("\n", "<br>"), 0) : c);
                 desc.setVisibility(View.VISIBLE);
             } else desc.setVisibility(View.GONE);
         } catch (Throwable ignored) { desc.setVisibility(View.GONE); }
@@ -328,6 +330,55 @@ public class PlayerActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Kecepatan").setItems(l, (dlg, i) -> {
             curSpeed = v[i]; player.setPlaybackParameters(new PlaybackParameters(curSpeed));
         }).show();
+    }
+
+    private void openChannel() {
+        if (info == null) return;
+        String u = info.getUploaderUrl();
+        if (u == null || !u.contains("/channel/")) { Toast.makeText(this, "Channel tidak tersedia", Toast.LENGTH_SHORT).show(); return; }
+        startActivity(new Intent(this, ChannelActivity.class)
+                .putExtra("id", u.substring(u.lastIndexOf('/') + 1)).putExtra("name", info.getUploaderName()));
+    }
+
+    private void showComments() {
+        if (PlayerHolder.url.isEmpty()) return;
+        Toast.makeText(this, "Memuat komentar…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                Object ci = Class.forName("org.schabi.newpipe.extractor.comments.CommentsInfo")
+                        .getMethod("getInfo", String.class).invoke(null, PlayerHolder.url);
+                List<?> list = (List<?>) Rf.call(ci, "getRelatedItems");
+                final List<String[]> rows = new ArrayList<>();
+                for (Object it : list) {
+                    String likes = "";
+                    try { likes = Rf.str(Rf.call(it, "getLikeCount")); } catch (Exception ignored) { }
+                    String date = "";
+                    try { date = Rf.str(Rf.call(it, "getTextualUploadDate")); } catch (Exception ignored) { }
+                    String body = Rf.text(Rf.call(it, "getCommentText"));
+                    if (body.contains("<")) body = Html.fromHtml(body, 0).toString();
+                    rows.add(new String[]{Rf.str(Rf.call(it, "getUploaderName")), date, body, likes});
+                }
+                runOnUiThread(() -> {
+                    if (rows.isEmpty()) { Toast.makeText(this, "Tidak ada komentar", Toast.LENGTH_SHORT).show(); return; }
+                    LinearLayout box2 = new LinearLayout(this);
+                    box2.setOrientation(LinearLayout.VERTICAL);
+                    box2.setPadding(dp(12), dp(8), dp(12), dp(8));
+                    for (String[] r : rows) {
+                        TextView tv = new TextView(this);
+                        tv.setText(r[0] + (r[1].isEmpty() ? "" : "  •  " + r[1]) + "\n" + r[2] + (r[3].isEmpty() ? "" : "\n👍 " + r[3]));
+                        tv.setTextColor(0xFFFFFFFF); tv.setTextSize(13);
+                        tv.setPadding(dp(12), dp(10), dp(12), dp(10)); tv.setBackground(Net.pane(14, d));
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                        lp.bottomMargin = dp(8);
+                        box2.addView(tv, lp);
+                    }
+                    ScrollView sv = new ScrollView(this); sv.addView(box2);
+                    new AlertDialog.Builder(this).setTitle("Komentar").setView(sv).setPositiveButton("Tutup", null).show();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> Toast.makeText(this, "Komentar gagal: " + e, Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     private void share() {

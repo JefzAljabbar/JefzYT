@@ -14,6 +14,7 @@ import android.widget.*;
 
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
+import org.json.JSONObject;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.search.SearchInfo;
@@ -33,7 +34,8 @@ public class MainActivity extends Activity {
     private float d;
     private boolean wasLoggedIn;
     private String mode = "home", lastQuery = "";
-    private String ambTop = "", ambBot = "";
+    private String ambTop = "", ambBot = "", token, contEndpoint = "browse";
+    private boolean loadingMore;
 
     private int dp(int v) { return Math.round(v * d); }
 
@@ -107,7 +109,10 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(this, PlayerActivity.class).setData(Uri.parse(items.get(i).url()))));
         lv.setOnScrollListener(new AbsListView.OnScrollListener() {
             public void onScrollStateChanged(AbsListView v, int s) { }
-            public void onScroll(AbsListView v, int first, int vis, int total) { updateAmbient(first, first + vis - 1); }
+            public void onScroll(AbsListView v, int first, int vis, int total) {
+                updateAmbient(first, first + vis - 1);
+                if (token != null && !loadingMore && total > 0 && first + vis >= total - 3) more();
+            }
         });
         sr = new SwipeRefreshLayout(this);
         sr.setColorSchemeColors(0xFFFFFFFF);
@@ -162,8 +167,8 @@ public class MainActivity extends Activity {
     private void reload() {
         boolean in = Auth.loggedIn(this);
         if (mode.equals("search")) search(lastQuery);
-        else if (mode.equals("subs") && in) run(() -> Auth.browse(this, "FEsubscriptions"));
-        else if (in) run(() -> Auth.browse(this, "FEwhat_to_watch"));
+        else if (mode.equals("subs") && in) { contEndpoint = "browse"; run(() -> Auth.browse(this, "FEsubscriptions")); }
+        else if (in) { contEndpoint = "browse"; run(() -> Auth.browse(this, "FEwhat_to_watch")); }
         else { lastQuery = "trending"; doSearch("trending"); }
     }
 
@@ -174,23 +179,46 @@ public class MainActivity extends Activity {
     }
 
     private void doSearch(final String query) {
+        contEndpoint = "search";
         run(() -> {
+            try {
+                Auth.Page p = Auth.page(this, "search", new JSONObject().put("query", query));
+                if (!p.items.isEmpty()) return p;
+            } catch (Throwable ignored) { }
+            // cadangan: pencarian lewat NewPipeExtractor (tanpa scroll tanpa batas)
             SearchInfo si = SearchInfo.getInfo(ServiceList.YouTube, ServiceList.YouTube.getSearchQHFactory().fromQuery(query));
             List<Video> r = new ArrayList<>();
             for (InfoItem i : si.getRelatedItems()) if (i instanceof StreamInfoItem) r.add(Cards.from((StreamInfoItem) i));
-            return r;
+            return Auth.pageOf(r, null);
         });
     }
 
-    private interface Job { List<Video> go() throws Throwable; }
+    private void more() {
+        loadingMore = true;
+        final String tk = token;
+        new Thread(() -> {
+            try {
+                final Auth.Page p = Auth.page(this, contEndpoint, new JSONObject().put("continuation", tk));
+                runOnUiThread(() -> {
+                    java.util.Set<String> have = new java.util.HashSet<>();
+                    for (Video v : items) have.add(v.id);
+                    for (Video v : p.items) if (have.add(v.id)) items.add(v);
+                    token = p.next; adapter.notifyDataSetChanged(); loadingMore = false;
+                });
+            } catch (Throwable e) { runOnUiThread(() -> { token = null; loadingMore = false; }); }
+        }).start();
+    }
+
+    private interface Job { Auth.Page go() throws Throwable; }
 
     private void run(final Job j) {
         if (items.isEmpty()) pb.setVisibility(View.VISIBLE);
+        token = null;
         new Thread(() -> {
             try {
-                final List<Video> r = j.go();
+                final Auth.Page pg = j.go();
                 runOnUiThread(() -> {
-                    items.clear(); items.addAll(r); adapter.notifyDataSetChanged();
+                    items.clear(); items.addAll(pg.items); token = pg.next; adapter.notifyDataSetChanged();
                     lv.setSelection(0); ambTop = ""; ambBot = "";
                     lv.post(() -> updateAmbient(0, Math.max(0, lv.getLastVisiblePosition())));
                     pb.setVisibility(View.GONE); sr.setRefreshing(false);

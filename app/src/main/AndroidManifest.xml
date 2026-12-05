@@ -54,6 +54,9 @@
 
         <activity android:name=".LoginActivity" android:exported="false" android:label="Login Google" />
 
+        <activity android:name=".ChannelActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode" />
+
         <service android:name=".PlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
     </application>
