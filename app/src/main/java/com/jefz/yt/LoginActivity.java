@@ -2,6 +2,7 @@ package com.jefz.yt;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.*;
 
@@ -20,9 +21,11 @@ public class LoginActivity extends Activity {
             @Override public void onPageStarted(WebView v, String url, Bitmap f) { check(url); }
             @Override public void onPageFinished(WebView v, String url) { check(url); }
             private void check(String url) {
-                if (url != null && url.startsWith("https://www.youtube.com")) {
+                // Halaman bisa m.youtube.com / www.youtube.com; yang penting sudah di youtube.com (bukan accounts.google.com)
+                String host = url == null ? "" : Uri.parse(url).getHost();
+                if (host != null && host.endsWith("youtube.com")) {
                     String ck = CookieManager.getInstance().getCookie("https://www.youtube.com");
-                    if (ck != null && ck.contains("SAPISID")) {
+                    if (ck != null && ck.contains("APISID")) {
                         CookieManager.getInstance().flush();
                         Auth.save(LoginActivity.this, ck);
                         finish();

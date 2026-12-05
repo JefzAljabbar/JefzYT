@@ -18,7 +18,7 @@ public final class Auth {
 
     private static SharedPreferences sp(Context c) { return c.getSharedPreferences("auth", Context.MODE_PRIVATE); }
     public static String cookie(Context c) { return sp(c).getString("cookie", ""); }
-    public static boolean loggedIn(Context c) { return cookie(c).contains("SAPISID"); }
+    public static boolean loggedIn(Context c) { return cookie(c).contains("APISID"); }
     public static void save(Context c, String ck) { sp(c).edit().putString("cookie", ck).apply(); }
     public static void logout(Context c) {
         sp(c).edit().clear().apply();
