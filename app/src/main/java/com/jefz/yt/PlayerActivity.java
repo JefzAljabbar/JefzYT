@@ -6,15 +6,20 @@ import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Html;
 import android.util.Rational;
-import android.view.View;
-import android.view.ViewGroup;
+import android.view.*;
 import android.widget.*;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.MediaSource;
@@ -25,6 +30,7 @@ import androidx.media3.ui.PlayerView;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.stream.AudioStream;
+import org.schabi.newpipe.extractor.stream.Description;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.VideoStream;
@@ -36,37 +42,65 @@ import java.util.regex.Pattern;
 public class PlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView pv;
+    private FrameLayout box;
     private ListView lv;
-    private TextView title, sub;
+    private TextView title, sub, desc, hud;
     private ImageView ambient;
     private StreamInfo info;
     private final List<Video> related = new ArrayList<>();
     private BaseAdapter adapter;
-    private float d;
-    private boolean fs;
+    private float d, curSpeed = 1f, volAcc = -1, totalDy;
+    private boolean fs, inPip, consumeUp, longPress, descOpen;
     private int height = 720, playerH;
+    private final Handler h = new Handler(Looper.getMainLooper());
+
+    private final Player.Listener ended = new Player.Listener() {
+        @Override public void onPlaybackStateChanged(int st) {
+            if (st == Player.STATE_ENDED && !related.isEmpty()) open(related.get(0).url());  // putar otomatis berikutnya
+        }
+    };
 
     private int dp(int v) { return Math.round(v * d); }
+
+    private TextView chip(String t, View.OnClickListener l) {
+        TextView c = new TextView(this);
+        c.setText(t); c.setTextColor(0xFFFFFFFF); c.setTextSize(13);
+        c.setPadding(dp(14), dp(8), dp(14), dp(8));
+        c.setBackground(Net.pane(20, d));
+        c.setOnClickListener(l);
+        return c;
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Net.init();
         d = getResources().getDisplayMetrics().density;
         player = PlayerHolder.get(this);
+        player.addListener(ended);
         playerH = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 9 / 16;
 
         FrameLayout stack = new FrameLayout(this);
         ambient = new ImageView(this);
-        ambient.setAlpha(0.8f);
         stack.addView(ambient, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setFitsSystemWindows(true);
+
         pv = new PlayerView(this);
         pv.setPlayer(player);
+        pv.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
         pv.setFullscreenButtonClickListener(on -> setFs(on));
-        col.addView(pv, new LinearLayout.LayoutParams(-1, playerH));
+        setupGestures();
+        box = new FrameLayout(this);
+        box.setBackgroundColor(0xFF000000);
+        box.addView(pv, new FrameLayout.LayoutParams(-1, -1));
+        hud = new TextView(this);
+        hud.setTextColor(0xFFFFFFFF); hud.setTextSize(16); hud.setAlpha(0f);
+        hud.setPadding(dp(18), dp(10), dp(18), dp(10));
+        hud.setBackground(Net.pane(20, d));
+        box.addView(hud, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        col.addView(box, new LinearLayout.LayoutParams(-1, playerH));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
@@ -75,12 +109,18 @@ public class PlayerActivity extends Activity {
         title.setTextColor(0xFFFFFFFF); title.setTextSize(17); title.setText("Memuat…");
         sub = new TextView(this);
         sub.setTextColor(0xFFCFE6F5); sub.setTextSize(12); sub.setPadding(0, dp(4), 0, dp(8));
-        TextView q = new TextView(this);
-        q.setText("Kualitas ▾"); q.setTextColor(0xFFFFFFFF); q.setPadding(dp(16), dp(8), dp(16), dp(8));
-        q.setBackground(Net.pane(20, d));
-        q.setOnClickListener(v -> pickQuality());
-        header.addView(title); header.addView(sub);
-        header.addView(q, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout chips = new LinearLayout(this);
+        chips.addView(chip("Kualitas ▾", v -> pickQuality()));
+        chips.addView(chip("Kecepatan ▾", v -> pickSpeed()), mlp());
+        chips.addView(chip("Bagikan", v -> share()), mlp());
+        desc = new TextView(this);
+        desc.setTextColor(0xFFE3F1FA); desc.setTextSize(13); desc.setMaxLines(3);
+        desc.setPadding(dp(12), dp(10), dp(12), dp(10)); desc.setBackground(Net.pane(14, d)); desc.setVisibility(View.GONE);
+        desc.setOnClickListener(v -> { descOpen = !descOpen; desc.setMaxLines(descOpen ? 200 : 3); });
+        header.addView(title); header.addView(sub); header.addView(chips);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
+        dl.topMargin = dp(10);
+        header.addView(desc, dl);
 
         lv = new ListView(this);
         lv.setDivider(null); lv.setDividerHeight(dp(12));
@@ -95,17 +135,99 @@ public class PlayerActivity extends Activity {
         lv.setAdapter(adapter);
         lv.setOnItemClickListener((p, v, i, id) -> {
             Object o = p.getItemAtPosition(i);
-            if (o instanceof Video) startActivity(new Intent(this, PlayerActivity.class).setData(Uri.parse(((Video) o).url())));
+            if (o instanceof Video) open(((Video) o).url());
         });
         col.addView(lv, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(col, new FrameLayout.LayoutParams(-1, -1));
         setContentView(Net.wrap(this, stack));
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) setFs(true);
         handle(getIntent());
     }
 
+    private LinearLayout.LayoutParams mlp() {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
+        l.leftMargin = dp(8);
+        return l;
+    }
+
+    // ---------- gestur: dobel-tap ±10 dtk, tahan = 2x, geser kiri/kanan = kecerahan/volume (layar penuh), geser atas = layar penuh ----------
+    private void setupGestures() {
+        final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { totalDy = 0; volAcc = -1; return true; }
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                consumeUp = true;
+                boolean right = e.getX() > pv.getWidth() / 2f;
+                long np = player.getCurrentPosition() + (right ? 10000 : -10000);
+                long du = player.getDuration();
+                np = Math.max(0, du > 0 ? Math.min(np, du) : np);
+                player.seekTo(np);
+                hud(right ? "10 detik ⏩" : "⏪ 10 detik");
+                return true;
+            }
+            @Override public boolean onDoubleTapEvent(MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_UP) consumeUp = true;
+                return false;
+            }
+            @Override public void onLongPress(MotionEvent e) {
+                longPress = true; consumeUp = true;
+                player.setPlaybackParameters(new PlaybackParameters(2f));
+                hud("⏩ 2x");
+            }
+            @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
+                if (e1 == null || longPress || Math.abs(dy) < Math.abs(dx)) return false;
+                consumeUp = true; totalDy += dy;
+                if (fs) {
+                    if (e1.getX() < pv.getWidth() / 2f) brightness(dy / pv.getHeight());
+                    else volume(dy / pv.getHeight());
+                } else if (totalDy > dp(80)) { setFs(true); totalDy = -1e9f; }
+                return true;
+            }
+        });
+        pv.setOnTouchListener((v, e) -> {
+            gd.onTouchEvent(e);
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                if (longPress) { longPress = false; player.setPlaybackParameters(new PlaybackParameters(curSpeed)); }
+                if (consumeUp) { consumeUp = false; return true; }
+            }
+            return false;
+        });
+    }
+
+    private void hud(String t) {
+        hud.setText(t);
+        hud.animate().cancel();
+        hud.setAlpha(1f);
+        hud.animate().alpha(0f).setStartDelay(500).setDuration(300).start();
+    }
+
+    private void brightness(float delta) {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        float cur = lp.screenBrightness < 0 ? 0.5f : lp.screenBrightness;
+        cur = Math.max(0.02f, Math.min(1f, cur + delta));
+        lp.screenBrightness = cur;
+        getWindow().setAttributes(lp);
+        hud("☀ " + Math.round(cur * 100) + "%");
+    }
+
+    private void volume(float delta) {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (volAcc < 0) volAcc = am.getStreamVolume(AudioManager.STREAM_MUSIC) / (float) max;
+        volAcc = Math.max(0f, Math.min(1f, volAcc + delta));
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(volAcc * max), 0);
+        hud("🔊 " + Math.round(volAcc * 100) + "%");
+    }
+
+    // ---------- muat & putar ----------
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handle(i); }
+
+    private void open(String url) {
+        Intent i = new Intent(this, PlayerActivity.class).setData(Uri.parse(url));
+        setIntent(i); handle(i);
+    }
 
     private void handle(Intent in) {
         String url = null;
@@ -131,13 +253,22 @@ public class PlayerActivity extends Activity {
     private void bind(StreamInfo si, boolean start) {
         info = si;
         title.setText(si.getName());
-        sub.setText(si.getUploaderName() + (si.getViewCount() >= 0 ? "  •  " + String.format(Locale.US, "%,d", si.getViewCount()) + " x ditonton" : ""));
+        sub.setText(si.getUploaderName() + (si.getViewCount() >= 0 ? "  •  " + Cards.count(si.getViewCount()) + " x ditonton" : ""));
+        try {
+            Description ds = si.getDescription();
+            String c = ds == null ? "" : ds.getContent();
+            if (c != null && !c.trim().isEmpty()) {
+                desc.setText(ds.getType() == Description.HTML ? Html.fromHtml(c, 0) : c);
+                desc.setVisibility(View.VISIBLE);
+            } else desc.setVisibility(View.GONE);
+        } catch (Throwable ignored) { desc.setVisibility(View.GONE); }
         String th = si.getThumbnails().isEmpty() ? "" : si.getThumbnails().get(si.getThumbnails().size() - 1).getUrl();
         PlayerHolder.title = si.getName(); PlayerHolder.channel = si.getUploaderName(); PlayerHolder.thumb = th;
         Cards.blur(this, th, ambient);
         related.clear();
         for (InfoItem i : si.getRelatedItems()) if (i instanceof StreamInfoItem) related.add(Cards.from((StreamInfoItem) i));
         adapter.notifyDataSetChanged();
+        lv.setSelection(0);
         if (start) {
             play(0);
             Intent s = new Intent(this, PlaybackService.class);
@@ -148,6 +279,7 @@ public class PlayerActivity extends Activity {
     private void play(long pos) {
         try {
             player.setMediaSource(build(info, height), pos);
+            player.setPlaybackParameters(new PlaybackParameters(curSpeed));
             player.prepare(); player.setPlayWhenReady(true);
         } catch (Throwable e) { title.setText("Gagal memutar: " + e); }
     }
@@ -175,6 +307,7 @@ public class PlayerActivity extends Activity {
         return f.createMediaSource(MediaItem.fromUri(Uri.parse(si.getVideoStreams().get(0).getContent())));
     }
 
+    // ---------- menu ----------
     private void pickQuality() {
         if (info == null) return;
         TreeSet<Integer> hs = new TreeSet<>(Collections.reverseOrder());
@@ -188,13 +321,40 @@ public class PlayerActivity extends Activity {
         }).show();
     }
 
+    private void pickSpeed() {
+        final float[] v = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+        String[] l = new String[v.length];
+        for (int i = 0; i < v.length; i++) l[i] = v[i] == 1f ? "Normal" : v[i] + "x";
+        new AlertDialog.Builder(this).setTitle("Kecepatan").setItems(l, (dlg, i) -> {
+            curSpeed = v[i]; player.setPlaybackParameters(new PlaybackParameters(curSpeed));
+        }).show();
+    }
+
+    private void share() {
+        if (PlayerHolder.url.isEmpty()) return;
+        Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, PlayerHolder.title + "\n" + PlayerHolder.url);
+        startActivity(Intent.createChooser(s, "Bagikan"));
+    }
+
+    // ---------- layar penuh / rotasi / PiP ----------
     private void setFs(boolean on) {
+        if (fs == on) return;
         fs = on;
-        setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        if (on) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            h.postDelayed(() -> { if (!fs) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); }, 1500);
+        }
         lv.setVisibility(on ? View.GONE : View.VISIBLE);
-        pv.setLayoutParams(on ? new LinearLayout.LayoutParams(-1, -1) : new LinearLayout.LayoutParams(-1, playerH));
+        box.setLayoutParams(new LinearLayout.LayoutParams(-1, on ? -1 : playerH));
         getWindow().getDecorView().setSystemUiVisibility(on
                 ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (!inPip) setFs(c.orientation == Configuration.ORIENTATION_LANDSCAPE);   // putar HP = layar penuh otomatis
     }
 
     @Override public void onBackPressed() { if (fs) setFs(false); else super.onBackPressed(); }
@@ -206,9 +366,14 @@ public class PlayerActivity extends Activity {
 
     @Override public void onPictureInPictureModeChanged(boolean in, Configuration c) {
         super.onPictureInPictureModeChanged(in, c);
+        inPip = in;
         pv.setUseController(!in);
-        if (!in && !fs) lv.setVisibility(View.VISIBLE); else if (in) lv.setVisibility(View.GONE);
+        lv.setVisibility(in || fs ? View.GONE : View.VISIBLE);
     }
 
-    @Override protected void onDestroy() { pv.setPlayer(null); super.onDestroy(); }  // pemutar tetap jalan di latar
+    @Override protected void onDestroy() {
+        player.removeListener(ended);
+        pv.setPlayer(null);
+        super.onDestroy();   // pemutar tetap jalan di latar
+    }
 }

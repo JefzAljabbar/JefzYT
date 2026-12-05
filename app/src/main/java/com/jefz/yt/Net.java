@@ -25,7 +25,7 @@ public final class Net extends Downloader {
     public static final String UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0";
     public static android.content.Context ctx;
     private static Net inst;
-    public static final OkHttpClient CLIENT = new OkHttpClient();
+    public static final OkHttpClient CLIENT = new OkHttpClient.Builder().proxySelector(TrojanProxy.SELECTOR).build();
 
     public static synchronized void init() {
         if (inst == null) { inst = new Net(); NewPipe.init(inst); }
@@ -48,6 +48,11 @@ public final class Net extends Downloader {
             // pakai sesi login supaya tidak diblokir "Sign in to confirm you're not a bot"
             String ck = Auth.cookie(ctx);
             b.header("Cookie", ck);
+            // tanda tangan login hanya untuk endpoint player (di endpoint lain membuat YouTube membalas HTML)
+            if (url.contains("youtube.com/youtubei/v1/player")) {
+                b.header("X-Goog-AuthUser", "0").header("X-Origin", "https://www.youtube.com");
+                try { b.header("Authorization", Auth.sapisidHash(ck)); } catch (Exception ignored) { }
+            }
         }
         okhttp3.Response res = CLIENT.newCall(b.build()).execute();
         if (res.code() == 429) { res.close(); throw new ReCaptchaException("captcha", r.url()); }

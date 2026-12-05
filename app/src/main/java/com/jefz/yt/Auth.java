@@ -68,7 +68,10 @@ public final class Auth {
                 String tu = th != null && th.length() > 0 ? th.optJSONObject(th.length() - 1).optString("url") : "";
                 String ch = txt(v.optJSONObject("ownerText"));
                 if (ch.isEmpty()) ch = txt(v.optJSONObject("longBylineText"));
-                out.add(new Video(v.optString("videoId"), txt(v.optJSONObject("title")), ch, tu));
+                String meta = txt(v.optJSONObject("viewCountText"));
+                String pub = txt(v.optJSONObject("publishedTimeText"));
+                if (!pub.isEmpty()) meta += (meta.isEmpty() ? "" : " • ") + pub;
+                out.add(new Video(v.optString("videoId"), txt(v.optJSONObject("title")), ch, tu, meta, txt(v.optJSONObject("lengthText"))));
                 return;
             }
             JSONObject lv = j.optJSONObject("lockupViewModel");
@@ -78,8 +81,18 @@ public final class Auth {
                     Object t = p(lv, "metadata", "lockupMetadataViewModel", "title", "content");
                     Object ch = p(lv, "metadata", "lockupMetadataViewModel", "metadata", "contentMetadataViewModel",
                             "metadataRows", "#0", "metadataParts", "#0", "text", "content");
+                    StringBuilder mt = new StringBuilder();
+                    Object parts = p(lv, "metadata", "lockupMetadataViewModel", "metadata", "contentMetadataViewModel",
+                            "metadataRows", "#1", "metadataParts");
+                    if (parts instanceof JSONArray) {
+                        JSONArray pa = (JSONArray) parts;
+                        for (int i = 0; i < pa.length(); i++) {
+                            Object x = p(pa.opt(i), "text", "content");
+                            if (x != null) mt.append(mt.length() > 0 ? " • " : "").append(x);
+                        }
+                    }
                     out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(),
-                            "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"));
+                            "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", mt.toString(), ""));
                 }
                 return;
             }
