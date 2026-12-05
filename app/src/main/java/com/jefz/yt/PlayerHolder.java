@@ -19,6 +19,7 @@ public final class PlayerHolder {
     public static String url = "", title = "", channel = "", thumb = "";
     public static List<Video> queue;
     public static int qIndex;
+    public static String queueTitle;
 
     public static synchronized ExoPlayer get(Context c) {
         if (player == null) {

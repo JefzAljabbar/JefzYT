@@ -13,7 +13,7 @@ import org.json.JSONObject;
 
 /** Halaman channel: avatar, nama, jumlah subscriber, tombol berlangganan, tab Video/Shorts/Live/Playlist. */
 public class ChannelActivity extends Activity {
-    private static final String[] TABS = {"Video", "Shorts", "Live", "Playlist"};
+    private static final String[] TABS = {"Videos", "Shorts", "Live", "Playlists"};
     private static final String[] PARAMS = {"EgZ2aWRlb3PyBgQKAjoA", "EgZzaG9ydHPyBgUKA5oBAA==", "EgdzdHJlYW1z8gYECgJ6AA==", "EglwbGF5bGlzdHPyBgQKAkIA"};
     private FeedList fl;
     private ImageView avatar;
@@ -50,11 +50,11 @@ public class ChannelActivity extends Activity {
         name.setTextColor(0xFFFFFFFF); name.setTextSize(19); name.setMaxLines(2);
         name.setText(getIntent().getStringExtra("name"));
         subs = new TextView(this);
-        subs.setTextColor(0xFFCFE6F5); subs.setTextSize(12);
+        subs.setTextColor(0xFFD0D0D0); subs.setTextSize(12);
         tx.addView(name); tx.addView(subs);
         head.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
         subBtn = new TextView(this);
-        subBtn.setText("Berlangganan"); subBtn.setTextColor(0xFF04121F); subBtn.setTextSize(13);
+        subBtn.setText("Subscribe"); subBtn.setTextColor(0xFF050505); subBtn.setTextSize(13);
         subBtn.setPadding(p + 4, p - 2, p + 4, p - 2);
         setSubStyle();
         subBtn.setOnClickListener(v -> toggleSub());
@@ -109,12 +109,12 @@ public class ChannelActivity extends Activity {
         g.setCornerRadius(40 * d);
         g.setColor(subscribed ? 0x55FFFFFF : 0xFFFFFFFF);
         subBtn.setBackground(g);
-        subBtn.setTextColor(subscribed ? 0xFFFFFFFF : 0xFF04121F);
-        subBtn.setText(subscribed ? "Berlangganan ✓" : "Berlangganan");
+        subBtn.setTextColor(subscribed ? 0xFFFFFFFF : 0xFF050505);
+        subBtn.setText(subscribed ? "Subscribed ✓" : "Subscribe");
     }
 
     private void toggleSub() {
-        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Login dulu", Toast.LENGTH_SHORT).show(); return; }
+        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Please log in first", Toast.LENGTH_SHORT).show(); return; }
         final boolean target = !subscribed;
         subscribed = target; setSubStyle();
         new Thread(() -> {
@@ -122,7 +122,7 @@ public class ChannelActivity extends Activity {
                 Auth.raw(this, target ? "subscription/subscribe" : "subscription/unsubscribe",
                         new JSONObject().put("channelIds", new org.json.JSONArray().put(channelId)), true);
             } catch (Throwable e) {
-                runOnUiThread(() -> { subscribed = !target; setSubStyle(); Toast.makeText(this, "Gagal: " + e, Toast.LENGTH_LONG).show(); });
+                runOnUiThread(() -> { subscribed = !target; setSubStyle(); Toast.makeText(this, "Failed: " + e, Toast.LENGTH_LONG).show(); });
             }
         }).start();
     }

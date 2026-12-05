@@ -6,7 +6,7 @@ import android.graphics.*;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
 
-/** Latar air beranimasi pelan & halus (loop mulus 60 detik). */
+/** Latar abu/hitam/putih beranimasi pelan & halus (loop mulus 60 detik). */
 public class WaterView extends View {
     // x, y, radius(frac), fase, kecepatan(1/2), warna
     private static final float[][] B = {
@@ -15,7 +15,7 @@ public class WaterView extends View {
         {.40f, .90f, .80f, .6f,  1, 2},
         {.90f, .85f, .60f, .15f, 2, 3},
         {.10f, .60f, .55f, .8f,  1, 4}};
-    private static final int[] C = {0xAA00C8FF, 0x9A0078FF, 0x7700FFC8, 0x776A5CFF, 0x6600A0D0};
+    private static final int[] C = {0x30FFFFFF, 0x55909090, 0x66303030, 0x38C8C8C8, 0x55505050};
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint[] ps = new Paint[B.length];
     private float t, w, h;
@@ -45,7 +45,7 @@ public class WaterView extends View {
     @Override protected void onDetachedFromWindow() { if (an != null) an.cancel(); super.onDetachedFromWindow(); }
 
     @Override protected void onDraw(Canvas c) {
-        c.drawColor(0xFF04121F);
+        c.drawColor(0xFF050505);
         float m = Math.max(w, h);
         for (int i = 0; i < B.length; i++) {
             if (ps[i] == null) return;

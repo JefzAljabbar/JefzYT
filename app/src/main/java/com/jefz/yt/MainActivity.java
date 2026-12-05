@@ -15,15 +15,18 @@ import androidx.media3.ui.PlayerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 public class MainActivity extends Activity {
-    private static final String[] CHIPS = {"Semua", "Musik", "Mix", "Gaming", "Berita", "Live", "Podcast", "Komedi", "Olahraga", "Belajar"};
+    private static final String[] CHIPS = {"All", "Music", "Mix", "Gaming", "News", "Live", "Podcasts", "Comedy", "Sports", "Learning"};
     private static final int[] TAB_ICONS = {R.drawable.ic_home, R.drawable.ic_shorts, R.drawable.ic_subs, R.drawable.ic_you};
-    private static final String[] TAB_NAMES = {"Beranda", "Shorts", "Langganan", "Anda"};
+    private static final String[] TAB_NAMES = {"Home", "Shorts", "Subscriptions", "You"};
 
     private FeedList home, subs;
     private SwipeRefreshLayout sr;
     private ScrollView you;
     private LinearLayout needLogin, header, nav, mini, youBox;
     private FrameLayout stack;
+    private HorizontalScrollView chipScroll;
+    private float swX, swY;
+    private boolean swipeOk;
     private ImageView amb1, amb2, miniPlay;
     private PlayerView miniPv;
     private TextView miniTitle;
@@ -60,7 +63,7 @@ public class MainActivity extends Activity {
         home.hook = scrollHook(true);
         sr = new SwipeRefreshLayout(this);
         sr.setColorSchemeColors(0xFFFFFFFF);
-        sr.setProgressBackgroundColorSchemeColor(0xCC062A44);
+        sr.setProgressBackgroundColorSchemeColor(0xCC1C1C1C);
         sr.setOnRefreshListener(() -> home.reload());
         home.onDone = () -> sr.setRefreshing(false);
         sr.addView(home.lv);
@@ -74,9 +77,9 @@ public class MainActivity extends Activity {
         needLogin.setOrientation(LinearLayout.VERTICAL);
         needLogin.setGravity(Gravity.CENTER);
         TextView nl = new TextView(this);
-        nl.setText("Login untuk melihat langgananmu"); nl.setTextColor(0xFFFFFFFF); nl.setTextSize(16);
+        nl.setText("Log in to see your subscriptions"); nl.setTextColor(0xFFFFFFFF); nl.setTextSize(16);
         needLogin.addView(nl);
-        needLogin.addView(glassBtn("Login dengan Google", v -> startActivity(new Intent(this, LoginActivity.class))));
+        needLogin.addView(chipBtn("Sign in with Google", v -> startActivity(new Intent(this, LoginActivity.class))));
         needLogin.setVisibility(View.GONE);
         stack.addView(needLogin, new FrameLayout.LayoutParams(-1, -1));
 
@@ -109,7 +112,7 @@ public class MainActivity extends Activity {
     private void buildHeader() {
         header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF204121F, 0xCC04121F, 0x0004121F}));
+        header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF2050505, 0xCC050505, 0x00050505}));
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), 0, dp(12), 0);
@@ -129,8 +132,8 @@ public class MainActivity extends Activity {
         row.addView(sIcon, new LinearLayout.LayoutParams(dp(46), dp(46)));
         header.addView(row, new LinearLayout.LayoutParams(-1, dp(54)));
 
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
+        chipScroll = new HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout cr = new LinearLayout(this);
         cr.setPadding(dp(10), dp(2), dp(10), dp(8));
         for (int i = 0; i < CHIPS.length; i++) {
@@ -144,8 +147,8 @@ public class MainActivity extends Activity {
             cr.addView(t, lp);
             chipViews[i] = t;
         }
-        hs.addView(cr);
-        header.addView(hs, new LinearLayout.LayoutParams(-1, dp(46)));
+        chipScroll.addView(cr);
+        header.addView(chipScroll, new LinearLayout.LayoutParams(-1, dp(46)));
         stack.addView(header, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         styleChips();
     }
@@ -155,7 +158,7 @@ public class MainActivity extends Activity {
             if (i == chip) {
                 GradientDrawable g = new GradientDrawable();
                 g.setColor(0xFFFFFFFF); g.setCornerRadius(30 * d);
-                chipViews[i].setBackground(g); chipViews[i].setTextColor(0xFF04121F);
+                chipViews[i].setBackground(g); chipViews[i].setTextColor(0xFF050505);
             } else {
                 chipViews[i].setBackground(Net.pane(30, d)); chipViews[i].setTextColor(0xFFFFFFFF);
             }
@@ -181,7 +184,9 @@ public class MainActivity extends Activity {
     private void buildMini() {
         mini = new LinearLayout(this);
         mini.setGravity(Gravity.CENTER_VERTICAL);
-        mini.setBackground(Net.pane(16, d));
+        GradientDrawable mg = new GradientDrawable();
+        mg.setColor(0xF00A0A0A); mg.setCornerRadius(16 * d); mg.setStroke(Math.max(1, Math.round(d)), 0x55FFFFFF);
+        mini.setBackground(mg);
         mini.setPadding(dp(6), dp(6), dp(6), dp(6));
         mini.setVisibility(View.GONE);
         miniPv = new PlayerView(this);
@@ -231,7 +236,7 @@ public class MainActivity extends Activity {
     // ---------------- tab bawah ----------------
     private void buildNav() {
         nav = new LinearLayout(this);
-        nav.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xF204121F, 0xDD062238}));
+        nav.setPadding(dp(8), dp(4), dp(8), dp(4));
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout t = new LinearLayout(this);
@@ -239,24 +244,37 @@ public class MainActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             ImageView ic = new ImageView(this);
             ic.setImageResource(TAB_ICONS[i]);
-            t.addView(ic, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            t.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
             TextView tx = new TextView(this);
             tx.setText(TAB_NAMES[i]); tx.setTextColor(0xFFFFFFFF); tx.setTextSize(10);
+            tx.setGravity(Gravity.CENTER); tx.setSingleLine(true);
             tx.setPadding(0, dp(2), 0, 0);
-            t.addView(tx);
+            t.addView(tx, new LinearLayout.LayoutParams(-1, -2));
             t.setOnClickListener(v -> {
                 if (idx == 1) { startActivity(new Intent(this, ShortsActivity.class)); return; }
                 if (idx == tab && idx == 0) { home.lv.smoothScrollToPosition(0); setNav(true); return; }
                 selectTab(idx);
             });
-            nav.addView(t, new LinearLayout.LayoutParams(0, -1, 1f));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            nav.addView(t, lp);
             tabs[i] = t;
         }
         stack.addView(nav, new FrameLayout.LayoutParams(-1, dp(58), Gravity.BOTTOM));
         styleTabs();
     }
 
-    private void styleTabs() { for (int i = 0; i < 4; i++) tabs[i].setAlpha(i == tab ? 1f : 0.55f); }
+    /** Gelembung kaca; tab aktif lebih terang. */
+    private void styleTabs() {
+        for (int i = 0; i < 4; i++) {
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(22 * d);
+            g.setColor(i == tab ? 0x55FFFFFF : 0x22FFFFFF);
+            g.setStroke(Math.max(1, Math.round(d)), i == tab ? 0xAAFFFFFF : 0x55FFFFFF);
+            tabs[i].setBackground(g);
+            tabs[i].setAlpha(i == tab ? 1f : 0.8f);
+        }
+    }
 
     private void selectTab(int i) {
         tab = i; styleTabs(); setNav(true);
@@ -274,7 +292,7 @@ public class MainActivity extends Activity {
 
     private void layoutBars() {
         int navH = dp(58) + navInset;
-        nav.setPadding(0, 0, 0, navInset);
+        nav.setPadding(dp(8), dp(4), dp(8), navInset + dp(4));
         FrameLayout.LayoutParams np = (FrameLayout.LayoutParams) nav.getLayoutParams();
         np.height = navH; nav.setLayoutParams(np);
         FrameLayout.LayoutParams mp = (FrameLayout.LayoutParams) mini.getLayoutParams();
@@ -308,9 +326,16 @@ public class MainActivity extends Activity {
     private void setNav(boolean show) {
         if (show == navShown) return;
         navShown = show;
-        float ty = show ? 0 : dp(58) + navInset + dp(80);
-        nav.animate().translationY(ty).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
-        mini.animate().translationY(show ? 0 : dp(58) + navInset + dp(80)).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
+        DecelerateInterpolator ip = new DecelerateInterpolator();
+        nav.animate().translationY(show ? 0 : dp(58) + navInset + dp(8)).setDuration(140).setInterpolator(ip).start();
+        mini.animate().translationY(show ? 0 : dp(58)).setDuration(140).setInterpolator(ip).start();   // mini tetap tampil, turun ke dasar layar
+        if (show) {
+            chipScroll.setVisibility(View.VISIBLE);
+            chipScroll.animate().alpha(1f).translationY(0).setDuration(140).setInterpolator(ip).setListener(null).start();
+        } else {
+            chipScroll.animate().alpha(0f).translationY(-dp(14)).setDuration(140).setInterpolator(ip)
+                    .withEndAction(() -> { if (!navShown) chipScroll.setVisibility(View.INVISIBLE); }).start();
+        }
     }
 
     private void updateAmbient(int first, int last) {
@@ -321,46 +346,204 @@ public class MainActivity extends Activity {
         if (!bt.equals(ambBot)) { ambBot = bt; Cards.blur(this, bt, amb2); }
     }
 
-    // ---------------- tab "Anda" ----------------
-    private TextView glassBtn(String t, View.OnClickListener l) {
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        int a = ev.getActionMasked();
+        if (a == android.view.MotionEvent.ACTION_DOWN) { swX = ev.getRawX(); swY = ev.getRawY(); swipeOk = ev.getRawY() > header.getBottom() + dp(8) || tab != 0; }
+        else if (a == android.view.MotionEvent.ACTION_UP && swipeOk) {
+            float dx = ev.getRawX() - swX, dy = ev.getRawY() - swY;
+            if (Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 2f) {
+                int[] order = {0, 2, 3};
+                int pos = tab == 0 ? 0 : tab == 2 ? 1 : 2;
+                int np = dx < 0 ? Math.min(2, pos + 1) : Math.max(0, pos - 1);
+                if (np != pos) selectTab(order[np]);
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    // ---------------- tab "You" ----------------
+    private TextView chipBtn(String t, View.OnClickListener l) {
         TextView c = new TextView(this);
-        c.setText(t); c.setTextColor(0xFFFFFFFF); c.setTextSize(15); c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(dp(18), dp(16), dp(18), dp(16));
-        c.setBackground(Net.pane(20, d));
+        c.setText(t); c.setTextColor(0xFFFFFFFF); c.setTextSize(13);
+        c.setPadding(dp(14), dp(9), dp(14), dp(9));
+        c.setBackground(Net.pane(22, d));
         c.setOnClickListener(l);
         return c;
     }
 
-    private void row(int icon, String text, View.OnClickListener l) {
-        TextView t = glassBtn(text, l);
-        t.setCompoundDrawablePadding(dp(14));
+    private TextView section(String t, View.OnClickListener l) {
+        TextView c = new TextView(this);
+        c.setText(t + "  ›"); c.setTextColor(0xFFFFFFFF); c.setTextSize(21);
+        c.setTypeface(null, android.graphics.Typeface.BOLD);
+        c.setPadding(dp(4), dp(18), dp(4), dp(8));
+        c.setOnClickListener(l);
+        return c;
+    }
+
+    private View hcard(final Video v, final java.util.List<Video> list, final int idx, final boolean openList) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        c.addView(iv, new LinearLayout.LayoutParams(dp(176), dp(99)));
+        if (!v.thumb.isEmpty()) com.bumptech.glide.Glide.with(this).load(v.thumb)
+                .transform(new com.bumptech.glide.load.resource.bitmap.RoundedCorners(dp(10))).into(iv);
+        TextView t = new TextView(this);
+        t.setText(v.title); t.setTextColor(0xFFFFFFFF); t.setTextSize(14); t.setMaxLines(2);
+        t.setPadding(0, dp(6), 0, 0);
+        c.addView(t, new LinearLayout.LayoutParams(dp(176), -2));
+        TextView s = new TextView(this);
+        s.setText(v.channel.isEmpty() ? v.meta : v.channel); s.setTextColor(0xFFC8C8C8); s.setTextSize(12); s.setSingleLine(true);
+        c.addView(s, new LinearLayout.LayoutParams(dp(176), -2));
+        c.setOnClickListener(x -> {
+            if (openList && v.type.equals("p")) ListActivity.start(this, v.title, "playlist", v.id);
+            else Nav.open(this, v, list, idx);
+        });
+        return c;
+    }
+
+    private View squareCard(int icon, String name, String sub, View.OnClickListener l) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(icon);
+        int p = dp(34);
+        iv.setPadding(p, p, p, p);
+        iv.setBackground(Net.pane(10, d));
+        c.addView(iv, new LinearLayout.LayoutParams(dp(176), dp(99)));
+        TextView t = new TextView(this);
+        t.setText(name); t.setTextColor(0xFFFFFFFF); t.setTextSize(14);
+        t.setPadding(0, dp(6), 0, 0);
+        c.addView(t);
+        TextView s = new TextView(this);
+        s.setText(sub); s.setTextColor(0xFFC8C8C8); s.setTextSize(12);
+        c.addView(s);
+        c.setOnClickListener(l);
+        return c;
+    }
+
+    private HorizontalScrollView hrow(LinearLayout inner) {
+        HorizontalScrollView h = new HorizontalScrollView(this);
+        h.setHorizontalScrollBarEnabled(false);
+        h.addView(inner);
+        return h;
+    }
+
+    private void spacer(LinearLayout row) {
+        row.addView(new View(this), new LinearLayout.LayoutParams(dp(12), 1));
+    }
+
+    private void listRow(int icon, String text, View.OnClickListener l) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextColor(0xFFFFFFFF); t.setTextSize(16);
+        t.setCompoundDrawablePadding(dp(20));
         t.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(10);
-        youBox.addView(t, lp);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(dp(6), dp(16), dp(6), dp(16));
+        t.setOnClickListener(l);
+        youBox.addView(t);
     }
 
     private void buildYou() {
         youBox.removeAllViews();
         final boolean in = Auth.loggedIn(this);
-        TextView head = new TextView(this);
-        head.setText(in ? "Akun Google terhubung ✓" : "Belum login");
-        head.setTextColor(0xFFFFFFFF); head.setTextSize(20);
-        head.setPadding(dp(4), dp(14), dp(4), dp(14));
-        youBox.addView(head);
-        if (in) row(R.drawable.ic_close, "Logout", v -> { Auth.logout(this); subsLoaded = false; onResume(); buildYou(); });
-        else row(R.drawable.ic_you, "Login dengan Google", v -> startActivity(new Intent(this, LoginActivity.class)));
-        row(R.drawable.ic_history, in ? "Riwayat (YouTube)" : "Riwayat",
-                v -> { if (in) ListActivity.start(this, "Riwayat", "browse", "FEhistory"); else ListActivity.start(this, "Riwayat", "history", ""); });
-        row(R.drawable.ic_history, "Riwayat di perangkat ini", v -> ListActivity.start(this, "Riwayat di perangkat", "history", ""));
-        row(R.drawable.ic_playlist, "Playlist", v -> needLoginThen(() -> ListActivity.start(this, "Playlist", "browse", "FEplaylist_aggregation")));
-        row(R.drawable.ic_like, "Video yang disukai", v -> needLoginThen(() -> ListActivity.start(this, "Disukai", "browse", "VLLL")));
-        row(R.drawable.ic_history, "Tonton nanti", v -> needLoginThen(() -> ListActivity.start(this, "Tonton nanti", "browse", "VLWL")));
-        row(R.drawable.ic_download, "Unduhan", v -> ListActivity.start(this, "Unduhan", "downloads", ""));
+        final ImageView av = new ImageView(this);
+        final TextView nameT = new TextView(this), handleT = new TextView(this);
+        final String[] chId = {null};
+        LinearLayout prof = new LinearLayout(this);
+        prof.setGravity(Gravity.CENTER_VERTICAL);
+        prof.setPadding(0, dp(10), 0, dp(10));
+        av.setBackground(Net.pane(60, d));
+        prof.addView(av, new LinearLayout.LayoutParams(dp(84), dp(84)));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(dp(16), 0, 0, 0);
+        nameT.setText(in ? "Loading…" : "Not signed in"); nameT.setTextColor(0xFFFFFFFF); nameT.setTextSize(26);
+        nameT.setTypeface(null, android.graphics.Typeface.BOLD);
+        handleT.setTextColor(0xFFC8C8C8); handleT.setTextSize(13);
+        tx.addView(nameT); tx.addView(handleT);
+        prof.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
+        youBox.addView(prof);
+
+        HorizontalScrollView cs = new HorizontalScrollView(this);
+        cs.setHorizontalScrollBarEnabled(false);
+        LinearLayout cr = new LinearLayout(this);
+        if (in) {
+            cr.addView(chipBtn("Switch account", v -> startActivity(new Intent(this, LoginActivity.class))));
+            cr.addView(chipBtn("Google Account", v -> startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://myaccount.google.com")))), mlp());
+            cr.addView(chipBtn("Log out", v -> { Auth.logout(this); subsLoaded = false; onResume(); buildYou(); }), mlp());
+        } else cr.addView(chipBtn("Sign in with Google", v -> startActivity(new Intent(this, LoginActivity.class))));
+        cs.addView(cr);
+        youBox.addView(cs);
+
+        // History
+        final LinearLayout hRow = new LinearLayout(this);
+        youBox.addView(section("History", v -> {
+            if (in) ListActivity.start(this, "History", "browse", "FEhistory"); else ListActivity.start(this, "History", "history", "");
+        }));
+        youBox.addView(hrow(hRow));
+        // Playlists
+        final LinearLayout pRow = new LinearLayout(this);
+        youBox.addView(section("Playlists", v -> needLoginThen(() -> ListActivity.start(this, "Playlists", "browse", "FEplaylist_aggregation"))));
+        youBox.addView(hrow(pRow));
+        pRow.addView(squareCard(R.drawable.ic_history, "Watch later", "Private", v -> needLoginThen(() -> ListActivity.start(this, "Watch later", "browse", "VLWL"))));
+        spacer(pRow);
+        pRow.addView(squareCard(R.drawable.ic_like, "Liked videos", "Private", v -> needLoginThen(() -> ListActivity.start(this, "Liked videos", "browse", "VLLL"))));
+        spacer(pRow);
+
+        final java.util.List<Video> local = Store.list(this, "history");
+        if (!in) for (int i = 0; i < Math.min(12, local.size()); i++) { hRow.addView(hcard(local.get(i), local, i, false)); spacer(hRow); }
+
+        listRow(R.drawable.ic_history, "History on this device", v -> ListActivity.start(this, "History on this device", "history", ""));
+        listRow(R.drawable.ic_download, "Downloads", v -> ListActivity.start(this, "Downloads", "downloads", ""));
+        listRow(R.drawable.ic_play, "Your videos", v -> {
+            if (chId[0] != null) startActivity(new Intent(this, ChannelActivity.class).putExtra("id", chId[0]).putExtra("name", nameT.getText().toString()));
+            else needLoginThen(() -> Toast.makeText(this, "Channel not available", Toast.LENGTH_SHORT).show());
+        });
+        nameHandleClick(handleT, chId, nameT);
+
+        if (!in) return;
+        new Thread(() -> {
+            try {
+                final String[] acc = Auth.account(this);
+                if (acc != null) runOnUiThread(() -> {
+                    nameT.setText(acc[0]); handleT.setText(acc[1] + (acc[3] != null ? "  •  View channel ›" : ""));
+                    chId[0] = acc[3];
+                    if (!acc[2].isEmpty()) com.bumptech.glide.Glide.with(this).load(acc[2])
+                            .transform(new com.bumptech.glide.load.resource.bitmap.CircleCrop()).into(av);
+                });
+            } catch (Throwable ignored) { runOnUiThread(() -> nameT.setText("Signed in")); }
+            try {
+                final Auth.Page h = Auth.browse(this, "FEhistory");
+                runOnUiThread(() -> {
+                    java.util.List<Video> l = new java.util.ArrayList<>();
+                    for (Video v : h.items) if (!v.type.equals("p")) l.add(v);
+                    for (int i = 0; i < Math.min(12, l.size()); i++) { hRow.addView(hcard(l.get(i), l, i, false)); spacer(hRow); }
+                });
+            } catch (Throwable ignored) { }
+            try {
+                final Auth.Page pl = Auth.browse(this, "FEplaylist_aggregation");
+                runOnUiThread(() -> {
+                    for (Video v : pl.items) if (v.type.equals("p")) { pRow.addView(hcard(v, null, -1, true)); spacer(pRow); }
+                });
+            } catch (Throwable ignored) { }
+        }).start();
+    }
+
+    private void nameHandleClick(final TextView handle, final String[] chId, final TextView name) {
+        handle.setOnClickListener(v -> {
+            if (chId[0] != null) startActivity(new Intent(this, ChannelActivity.class).putExtra("id", chId[0]).putExtra("name", name.getText().toString()));
+        });
+    }
+
+    private LinearLayout.LayoutParams mlp() {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
+        l.leftMargin = dp(8);
+        return l;
     }
 
     private void needLoginThen(Runnable r) {
-        if (Auth.loggedIn(this)) r.run(); else { Toast.makeText(this, "Login dulu", Toast.LENGTH_SHORT).show(); startActivity(new Intent(this, LoginActivity.class)); }
+        if (Auth.loggedIn(this)) r.run(); else { Toast.makeText(this, "Please log in first", Toast.LENGTH_SHORT).show(); startActivity(new Intent(this, LoginActivity.class)); }
     }
 
     // ---------------- siklus hidup ----------------

@@ -49,9 +49,9 @@ public final class Auth {
 
     /** Panggil endpoint InnerTube dan kembalikan JSON mentah. */
     public static String raw(Context c, String endpoint, JSONObject extra, boolean needLogin) throws Exception {
-        if (needLogin && !loggedIn(c)) throw new IOException("Login dulu");
+        if (needLogin && !loggedIn(c)) throw new IOException("Please log in first");
         JSONObject cl = new JSONObject().put("clientName", "WEB").put("clientVersion", "2.20240701.00.00")
-                .put("hl", "id").put("gl", "ID");
+                .put("hl", "en").put("gl", "ID");
         JSONObject body = new JSONObject().put("context", new JSONObject().put("client", cl));
         Iterator<String> k = extra.keys();
         while (k.hasNext()) { String key = k.next(); body.put(key, extra.get(key)); }
@@ -75,6 +75,41 @@ public final class Auth {
         String[] st = new String[4];   // 0 token, 1 judul channel, 2 avatar, 3 jumlah subscriber
         walk(new JSONObject(s), out, new HashSet<>(), st);
         return new Page(out, st[0], st[1], st[2], st[3]);
+    }
+
+    private static JSONObject findKey(Object o, String key) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            if (j.optJSONObject(key) != null) return j.optJSONObject(key);
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) { JSONObject r = findKey(j.opt(k.next()), key); if (r != null) return r; }
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) { JSONObject r = findKey(a.opt(i), key); if (r != null) return r; }
+        }
+        return null;
+    }
+
+    private static String findUC(Object o) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            if (j.optString("browseId").startsWith("UC")) return j.optString("browseId");
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) { String r = findUC(j.opt(k.next())); if (r != null) return r; }
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) { String r = findUC(a.opt(i)); if (r != null) return r; }
+        }
+        return null;
+    }
+
+    /** {nama, handle, avatar, channelId} akun yang login. */
+    public static String[] account(Context c) throws Exception {
+        JSONObject root = new JSONObject(raw(c, "account/account_menu", new JSONObject(), true));
+        JSONObject h = findKey(root, "activeAccountHeaderRenderer");
+        if (h == null) return null;
+        return new String[]{txt(h.optJSONObject("accountName")), txt(h.optJSONObject("channelHandle")),
+                lastUrl(h.optJSONObject("accountPhoto")), findUC(h)};
     }
 
     public static Page browse(Context c, String browseId) throws Exception {

@@ -32,7 +32,7 @@ public class LauncherActivity extends Activity {
         root.setFitsSystemWindows(true);
         root.setPadding(24, 24, 24, 24);
         TextView h = new TextView(this);
-        h.setText("JefzYT berhenti karena error. Salin log ini dan kirim ke developer:");
+        h.setText("JefzYT stopped because of an error. Copy this log and send it to the developer:");
         h.setTextSize(16);
         root.addView(h);
         ScrollView sv = new ScrollView(this);
@@ -41,14 +41,14 @@ public class LauncherActivity extends Activity {
         sv.addView(t);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout row = new LinearLayout(this);
-        Button copy = new Button(this); copy.setText("Salin");
-        Button go = new Button(this); go.setText("Coba buka lagi");
+        Button copy = new Button(this); copy.setText("Copy");
+        Button go = new Button(this); go.setText("Try again");
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(go, new LinearLayout.LayoutParams(0, -2, 1f));
         root.addView(row);
         copy.setOnClickListener(v -> {
             ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("log", log));
-            Toast.makeText(this, "Tersalin", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
         });
         go.setOnClickListener(v -> { f.delete(); startActivity(new Intent(this, MainActivity.class)); finish(); });
         setContentView(root);

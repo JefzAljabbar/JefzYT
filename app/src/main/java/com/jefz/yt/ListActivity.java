@@ -3,53 +3,100 @@ package com.jefz.yt;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 
 import org.json.JSONObject;
 
-import java.util.List;
-
-/** Halaman daftar generik: playlist, mix, riwayat, disukai, tonton nanti, unduhan. */
+/** Daftar seperti YouTube: judul besar, kolom cari, chip filter, baris ringkas. */
 public class ListActivity extends Activity {
     static void start(Activity a, String title, String type, String id) {
         a.startActivity(new Intent(a, ListActivity.class).putExtra("title", title).putExtra("type", type).putExtra("id", id));
     }
 
+    private FeedList fl;
+    private final TextView[] chips = new TextView[3];
+    private float d;
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Net.init();
-        final float d = getResources().getDisplayMetrics().density;
+        d = getResources().getDisplayMetrics().density;
         final int p = Math.round(12 * d);
-        String title = getIntent().getStringExtra("title"), type = getIntent().getStringExtra("type"), id = getIntent().getStringExtra("id");
+        final String title = getIntent().getStringExtra("title"), type = getIntent().getStringExtra("type"), id = getIntent().getStringExtra("id");
+        final boolean hist = type.equals("history") || (type.equals("browse") && "FEhistory".equals(id));
 
         FrameLayout stack = new FrameLayout(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
-        root.setPadding(p, p / 2, p, 0);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        bar.setBackground(Net.pane(24, d));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
         ImageView back = new ImageView(this);
         back.setImageResource(R.drawable.ic_back);
         back.setPadding(p, p, p, p);
         back.setOnClickListener(v -> finish());
-        bar.addView(back, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
-        TextView t = new TextView(this);
-        t.setText(title); t.setTextColor(0xFFFFFFFF); t.setTextSize(18); t.setSingleLine(true);
-        bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        top.addView(back, new LinearLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d)));
+        View sp = new View(this);
+        top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
         if (type.equals("history") || type.equals("downloads")) {
             final String key = type.equals("history") ? "history" : "downloads";
             TextView clr = new TextView(this);
-            clr.setText("Hapus semua"); clr.setTextColor(0xFFCFE6F5); clr.setTextSize(12); clr.setPadding(p, p, p, p);
+            clr.setText("Clear all"); clr.setTextColor(0xFFD0D0D0); clr.setTextSize(13); clr.setPadding(p, p, p, p);
             clr.setOnClickListener(v -> { Store.clear(this, key); recreate(); });
-            bar.addView(clr);
+            top.addView(clr);
         }
-        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
-        FeedList fl = new FeedList(this, d);
-        fl.lv.setPadding(0, p, 0, p);
+        TextView t = new TextView(this);
+        t.setText(title); t.setTextColor(0xFFFFFFFF); t.setTextSize(30);
+        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setPadding(p + 4, 0, p, p);
+        root.addView(t);
+
+        fl = new FeedList(this, d);
+        fl.rows = true;
+        fl.lv.setDividerHeight(Math.round(4 * d));
+        if (type.equals("playlist")) fl.queueTitle = title;
+
+        EditText q = new EditText(this);
+        q.setHint(hist ? "Search watch history" : "Search in list"); q.setHintTextColor(0xAAFFFFFF); q.setTextColor(0xFFFFFFFF);
+        q.setSingleLine(true); q.setTextSize(15);
+        q.setPadding(p + 4, p, p, p);
+        q.setBackgroundColor(0x33FFFFFF);
+        q.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b2, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b2, int c) { }
+            public void afterTextChanged(Editable e) { fl.q = e.toString().trim(); fl.applyFilter(); }
+        });
+        root.addView(q, new LinearLayout.LayoutParams(-1, -2));
+
+        if (hist) {
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout cr = new LinearLayout(this);
+            cr.setPadding(p, p, p, p / 2);
+            final String[] names = {"All", "Videos", "Shorts"}, vals = {"", "v", "s"};
+            for (int i = 0; i < 3; i++) {
+                final int idx = i;
+                TextView c = new TextView(this);
+                c.setText(names[i]); c.setTextSize(14); c.setPadding(p + 4, p / 2 + 2, p + 4, p / 2 + 2);
+                c.setOnClickListener(v -> { fl.typ = vals[idx]; fl.applyFilter(); styleChips(idx); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = p / 2;
+                cr.addView(c, lp);
+                chips[i] = c;
+            }
+            hs.addView(cr);
+            root.addView(hs);
+            styleChips(0);
+        }
+
+        fl.lv.setPadding(0, p / 2, 0, p);
         root.addView(fl.lv, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
         stack.addView(fl.pb, fl.pbParams(d));
@@ -70,6 +117,17 @@ public class ListActivity extends Activity {
                     }));
                 } else fl.load(FeedList.browse(this, "VL" + pid, null));
             }
+        }
+    }
+
+    private void styleChips(int sel) {
+        for (int i = 0; i < 3; i++) {
+            if (chips[i] == null) continue;
+            if (i == sel) {
+                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                g.setColor(0xFFFFFFFF); g.setCornerRadius(30 * d);
+                chips[i].setBackground(g); chips[i].setTextColor(0xFF050505);
+            } else { chips[i].setBackground(Net.pane(30, d)); chips[i].setTextColor(0xFFFFFFFF); }
         }
     }
 }

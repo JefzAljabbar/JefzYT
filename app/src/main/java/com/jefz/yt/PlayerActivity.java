@@ -57,13 +57,21 @@ public class PlayerActivity extends Activity {
     private float d, curSpeed = 1f, volAcc = -1, totalDy, dragY;
     private boolean fs, inPip, consumeUp, longPress, descOpen, dragging, scaling, liked, disliked, subscribed;
     private int playerH, gen;
+    private LinearLayout queuePane;
+    private ListView qList;
+    private BaseAdapter qAdapter;
+    private TextView qTitle, qSub;
+    private boolean wantComments, wantQueue = true, loopQueue;
+    private float downRawX, downRawY, dragBase, lastY, vy;
+    private long lastT;
 
     private final Player.Listener ended = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int st) {
             if (st != Player.STATE_ENDED) return;
             List<Video> q = PlayerHolder.queue;
             if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); }
-            else if (!related.isEmpty()) { PlayerHolder.queue = null; open(related.get(0).url()); }
+            else if (q != null && loopQueue && !q.isEmpty()) { PlayerHolder.qIndex = 0; open(q.get(0).url()); }
+            else if (!related.isEmpty()) { PlayerHolder.queue = null; PlayerHolder.queueTitle = null; open(related.get(0).url()); }
         }
     };
 
@@ -97,7 +105,7 @@ public class PlayerActivity extends Activity {
         playerH = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 9 / 16;
 
         stack = new FrameLayout(this);
-        stack.setBackgroundColor(0xFF04121F);
+        stack.setBackgroundColor(0xFF050505);
         stack.addView(new WaterView(this), new FrameLayout.LayoutParams(-1, -1));
         ambient = new ImageView(this);
         ambient.setAlpha(0.85f);
@@ -135,7 +143,7 @@ public class PlayerActivity extends Activity {
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(4), dp(10), dp(4), dp(10));
         title = new TextView(this);
-        title.setTextColor(0xFFFFFFFF); title.setTextSize(17); title.setText("Memuat…");
+        title.setTextColor(0xFFFFFFFF); title.setTextSize(17); title.setText("Loading…");
         header.addView(title);
 
         // baris channel: logo + nama + subscriber + tombol berlangganan
@@ -150,7 +158,7 @@ public class PlayerActivity extends Activity {
         chName = new TextView(this);
         chName.setTextColor(0xFFFFFFFF); chName.setTextSize(15); chName.setSingleLine(true);
         chSubs = new TextView(this);
-        chSubs.setTextColor(0xFFCFE6F5); chSubs.setTextSize(11);
+        chSubs.setTextColor(0xFFD0D0D0); chSubs.setTextSize(11);
         chTx.addView(chName); chTx.addView(chSubs);
         chTx.setOnClickListener(v -> openChannel());
         chAvatar.setOnClickListener(v -> openChannel());
@@ -167,20 +175,20 @@ public class PlayerActivity extends Activity {
         LinearLayout stRow = new LinearLayout(this);
         stRow.setGravity(Gravity.CENTER_VERTICAL);
         stats = new TextView(this);
-        stats.setTextColor(0xFFCFE6F5); stats.setTextSize(12);
+        stats.setTextColor(0xFFD0D0D0); stats.setTextSize(12);
         stRow.addView(stats, new LinearLayout.LayoutParams(0, -2, 1f));
         descToggle = new TextView(this);
-        descToggle.setText("Deskripsi ▶"); descToggle.setTextColor(0xFFFFFFFF); descToggle.setTextSize(13);
+        descToggle.setText("Description ▶"); descToggle.setTextColor(0xFFFFFFFF); descToggle.setTextSize(13);
         descToggle.setPadding(dp(12), dp(6), dp(12), dp(6));
         descToggle.setOnClickListener(v -> {
             descOpen = !descOpen;
-            descToggle.setText(descOpen ? "Deskripsi ▼" : "Deskripsi ▶");
+            descToggle.setText(descOpen ? "Description ▼" : "Description ▶");
             desc.setVisibility(descOpen ? View.VISIBLE : View.GONE);
         });
         stRow.addView(descToggle);
         header.addView(stRow);
         desc = new TextView(this);
-        desc.setTextColor(0xFFE3F1FA); desc.setTextSize(13); desc.setVisibility(View.GONE);
+        desc.setTextColor(0xFFEDEDED); desc.setTextSize(13); desc.setVisibility(View.GONE);
         desc.setPadding(dp(12), dp(10), dp(12), dp(10)); desc.setBackground(Net.pane(14, d));
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
         dl.topMargin = dp(6);
@@ -190,12 +198,13 @@ public class PlayerActivity extends Activity {
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout acts = new LinearLayout(this);
-        TextView likeP = pill("Suka", R.drawable.ic_like, v -> rate(true));
-        TextView disP = pill("Tidak suka", R.drawable.ic_dislike, v -> rate(false));
+        TextView likeP = pill("Like", R.drawable.ic_like, v -> rate(true));
+        TextView disP = pill("Dislike", R.drawable.ic_dislike, v -> rate(false));
         acts.addView(likeP); acts.addView(disP, mlp()); 
-        acts.addView(pill("Bagikan", R.drawable.ic_share, v -> share()), mlp());
-        acts.addView(pill("Unduh", R.drawable.ic_download, v -> download()), mlp());
+        acts.addView(pill("Share", R.drawable.ic_share, v -> share()), mlp());
+        acts.addView(pill("Download", R.drawable.ic_download, v -> download()), mlp());
         acts.addView(pill("Mix", R.drawable.ic_mix, v -> startMix()), mlp());
+        acts.addView(pill("Queue", R.drawable.ic_playlist, v -> { wantQueue = true; wantComments = false; updatePanes(); }), mlp());
         hs.addView(acts);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
         hl.topMargin = dp(10);
@@ -209,9 +218,9 @@ public class PlayerActivity extends Activity {
         cc.setPadding(dp(14), dp(12), dp(14), dp(12));
         cc.setBackground(Net.pane(16, d));
         cCount = new TextView(this);
-        cCount.setText("Komentar"); cCount.setTextColor(0xFFFFFFFF); cCount.setTextSize(14);
+        cCount.setText("Comments"); cCount.setTextColor(0xFFFFFFFF); cCount.setTextSize(14);
         cPreview = new TextView(this);
-        cPreview.setTextColor(0xFFCFE6F5); cPreview.setTextSize(13); cPreview.setMaxLines(2);
+        cPreview.setTextColor(0xFFD0D0D0); cPreview.setTextSize(13); cPreview.setMaxLines(2);
         cPreview.setPadding(0, dp(6), 0, 0);
         cc.addView(cCount); cc.addView(cPreview);
         cc.setOnClickListener(v -> showComments(true));
@@ -243,7 +252,7 @@ public class PlayerActivity extends Activity {
         LinearLayout ch = new LinearLayout(this);
         ch.setGravity(Gravity.CENTER_VERTICAL);
         TextView ct = new TextView(this);
-        ct.setText("Komentar"); ct.setTextColor(0xFFFFFFFF); ct.setTextSize(17);
+        ct.setText("Comments"); ct.setTextColor(0xFFFFFFFF); ct.setTextSize(17);
         ct.setPadding(dp(4), dp(12), 0, dp(12));
         ch.addView(ct, new LinearLayout.LayoutParams(0, -2, 1f));
         ch.addView(ibtn(R.drawable.ic_close, v -> showComments(false)), new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -269,6 +278,51 @@ public class PlayerActivity extends Activity {
         cp.setVisibility(View.GONE);
         col.addView(cp, new LinearLayout.LayoutParams(-1, 0, 1f));
 
+        // ---- panel antrean (Mix / playlist) di bawah video ----
+        LinearLayout qp = new LinearLayout(this);
+        qp.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout qh = new LinearLayout(this);
+        qh.setGravity(Gravity.CENTER_VERTICAL);
+        qh.setPadding(dp(16), dp(10), dp(4), 0);
+        LinearLayout qt = new LinearLayout(this);
+        qt.setOrientation(LinearLayout.VERTICAL);
+        qTitle = new TextView(this);
+        qTitle.setTextColor(0xFFFFFFFF); qTitle.setTextSize(17); qTitle.setSingleLine(true);
+        qTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        qSub = new TextView(this);
+        qSub.setTextColor(0xFFC8C8C8); qSub.setTextSize(12); qSub.setSingleLine(true);
+        qt.addView(qTitle); qt.addView(qSub);
+        qh.addView(qt, new LinearLayout.LayoutParams(0, -2, 1f));
+        qh.addView(ibtn(R.drawable.ic_close, v -> { wantQueue = false; updatePanes(); }), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        qp.addView(qh);
+        LinearLayout qc = new LinearLayout(this);
+        qc.setPadding(dp(10), dp(4), dp(10), dp(4));
+        final ImageView rep = ibtn(R.drawable.ic_repeat, null);
+        rep.setAlpha(0.5f);
+        rep.setOnClickListener(v -> { loopQueue = !loopQueue; rep.setAlpha(loopQueue ? 1f : 0.5f); hud(loopQueue ? "Repeat on" : "Repeat off"); });
+        qc.addView(rep, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        qc.addView(ibtn(R.drawable.ic_shuffle, v -> shuffleQueue()), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        qp.addView(qc);
+        qList = new ListView(this);
+        qList.setDivider(null);
+        qAdapter = new BaseAdapter() {
+            public int getCount() { return PlayerHolder.queue == null ? 0 : PlayerHolder.queue.size(); }
+            public Object getItem(int i) { return PlayerHolder.queue.get(i); }
+            public long getItemId(int i) { return i; }
+            public View getView(int i, View c, ViewGroup p) {
+                return Cards.row(PlayerActivity.this, PlayerHolder.queue.get(i), d, i == PlayerHolder.qIndex);
+            }
+        };
+        qList.setAdapter(qAdapter);
+        qList.setOnItemClickListener((p, v, i, id) -> {
+            if (PlayerHolder.queue == null || i >= PlayerHolder.queue.size()) return;
+            PlayerHolder.qIndex = i; open(PlayerHolder.queue.get(i).url());
+        });
+        qp.addView(qList, new LinearLayout.LayoutParams(-1, 0, 1f));
+        queuePane = qp;
+        qp.setVisibility(View.GONE);
+        col.addView(qp, new LinearLayout.LayoutParams(-1, 0, 1f));
+
         stack.addView(col, new FrameLayout.LayoutParams(-1, -1));
         setContentView(stack);
         stack.setAlpha(1f);
@@ -292,8 +346,8 @@ public class PlayerActivity extends Activity {
             @Override public boolean onScale(ScaleGestureDetector s) { scaling = true; return true; }
             @Override public void onScaleEnd(ScaleGestureDetector s) {
                 float f = s.getScaleFactor();
-                if (f > 1.05f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM); hud("Isi layar"); }
-                else if (f < 0.95f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT); hud("Sesuai layar"); }
+                if (f > 1.05f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM); hud("Fill screen"); }
+                else if (f < 0.95f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT); hud("Fit screen"); }
             }
         });
         final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
@@ -306,42 +360,63 @@ public class PlayerActivity extends Activity {
                 long du = player.getDuration();
                 np = Math.max(0, du > 0 ? Math.min(np, du) : np);
                 player.seekTo(np);
-                hud(right ? "10 detik ⏩" : "⏪ 10 detik");
+                hud(right ? "10 sec ⏩" : "⏪ 10 sec");
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) {
-                if (scaling) return;
+                if (scaling || dragging) return;
                 longPress = true;
                 player.setPlaybackParameters(new PlaybackParameters(2f));
                 hud("⏩ 2x");
             }
             @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
-                if (e1 == null || longPress || scaling || Math.abs(dy) < Math.abs(dx)) return false;
+                if (e1 == null || longPress || scaling || dragging || Math.abs(dy) < Math.abs(dx)) return false;
                 totalDy += dy;
                 if (fs) {
                     if (e1.getX() < box.getWidth() / 2f) brightness(dy / box.getHeight()); else volume(dy / box.getHeight());
-                } else if (dy < 0 || dragging) {                 // geser ke bawah: tarik jadi mini player
-                    dragging = true; dragY = Math.max(0, dragY - dy);
-                    stack.setTranslationY(dragY);
-                    stack.setAlpha(1f - Math.min(0.5f, dragY / (stack.getHeight() * 1.5f)));
-                } else if (totalDy > dp(80)) { setFs(true); totalDy = -1e9f; }   // geser ke atas: layar penuh
+                } else if (totalDy > dp(80)) { setFs(true); totalDy = -1e9f; }   // swipe up = fullscreen
                 return true;
             }
         });
         box.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                downRawX = e.getRawX(); downRawY = e.getRawY(); lastY = downRawY; lastT = e.getEventTime(); vy = 0; dragging = false;
+            }
+            // seret ke bawah -> mini player. Pakai koordinat LAYAR (raw) supaya tidak bergetar saat view ikut bergerak.
+            if (a == MotionEvent.ACTION_MOVE) {
+                float dyRaw = e.getRawY() - downRawY, dxRaw = e.getRawX() - downRawX;
+                long now = e.getEventTime();
+                if (now > lastT) vy = 0.7f * vy + 0.3f * ((e.getRawY() - lastY) / (now - lastT) * 1000f);
+                lastY = e.getRawY(); lastT = now;
+                if (!dragging && !fs && !scaling && !longPress && dyRaw > dp(14) && Math.abs(dyRaw) > Math.abs(dxRaw) * 1.5f) {
+                    dragging = true; dragBase = dyRaw;
+                    MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL);
+                    gd.onTouchEvent(c); c.recycle();
+                    stack.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                }
+                if (dragging) { stack.setTranslationY(Math.max(0f, dyRaw - dragBase)); return true; }
+            }
+            if (dragging) {
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    dragging = false;
+                    float ty = stack.getTranslationY();
+                    if (ty > stack.getHeight() * 0.25f || vy > 1500f) {
+                        stack.animate().translationY(stack.getHeight()).setDuration(160)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(this::finishQuiet).start();
+                    } else {
+                        stack.animate().translationY(0).setDuration(160)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                                .withEndAction(() -> stack.setLayerType(View.LAYER_TYPE_NONE, null)).start();
+                    }
+                }
+                return true;
+            }
             sgd.onTouchEvent(e);
             gd.onTouchEvent(e);
-            int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 scaling = false;
                 if (longPress) { longPress = false; player.setPlaybackParameters(new PlaybackParameters(curSpeed)); }
-                if (dragging) {
-                    dragging = false;
-                    if (dragY > stack.getHeight() * 0.22f) {
-                        stack.animate().translationY(stack.getHeight()).alpha(0f).setDuration(140).withEndAction(this::finishQuiet).start();
-                    } else stack.animate().translationY(0).alpha(1f).setDuration(140).start();
-                    dragY = 0;
-                }
             }
             return true;
         });
@@ -374,13 +449,13 @@ public class PlayerActivity extends Activity {
 
     private void minimizeNow() {
         if (fs) { setFs(false); return; }
-        stack.animate().translationY(stack.getHeight()).alpha(0f).setDuration(140).withEndAction(this::finishQuiet).start();
+        stack.animate().translationY(stack.getHeight()).setDuration(160).withEndAction(this::finishQuiet).start();
     }
 
     private void finishQuiet() { finish(); overridePendingTransition(0, 0); }
 
     // ================= muat & putar =================
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handle(i); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); wantQueue = true; wantComments = false; handle(i); }
 
     private void open(String url) {
         Intent i = new Intent(this, PlayerActivity.class).setData(Uri.parse(url));
@@ -390,11 +465,35 @@ public class PlayerActivity extends Activity {
     private void handle(Intent in) {
         stack.setTranslationY(0); stack.setAlpha(1f);
         if (in.getBooleanExtra("keep", false)) { title.setText(PlayerHolder.title); ctl.setLoading(false); return; }
+        final String pid = in.getStringExtra("pid");
+        if (pid != null) {
+            final String ptitle = in.getStringExtra("ptitle");
+            title.setText("Loading…"); ctl.setLoading(true);
+            new Thread(() -> {
+                try {
+                    Auth.Page pg;
+                    if (pid.startsWith("RD")) {
+                        JSONObject ex = new JSONObject().put("playlistId", pid);
+                        if (pid.length() == 13) ex.put("videoId", pid.substring(2));
+                        pg = Auth.page(this, "next", ex);
+                    } else pg = Auth.page(this, "browse", new JSONObject().put("browseId", "VL" + pid));
+                    final List<Video> vs = new ArrayList<>();
+                    for (Video v : pg.items) if (v.type.equals("v") || v.type.equals("s")) vs.add(v);
+                    if (vs.isEmpty()) throw new Exception("Empty playlist");
+                    runOnUiThread(() -> {
+                        PlayerHolder.queue = vs; PlayerHolder.qIndex = 0;
+                        PlayerHolder.queueTitle = ptitle == null ? "Playlist" : ptitle;
+                        wantQueue = true; refreshQueue(); open(vs.get(0).url());
+                    });
+                } catch (Throwable e) { runOnUiThread(() -> { ctl.setLoading(false); title.setText("Failed to load: " + e); }); }
+            }).start();
+            return;
+        }
         String file = in.getStringExtra("file");
         if (file != null) {   // unduhan lokal
-            PlayerHolder.url = ""; PlayerHolder.title = in.getStringExtra("title"); PlayerHolder.channel = "Unduhan";
+            PlayerHolder.url = ""; PlayerHolder.title = in.getStringExtra("title"); PlayerHolder.channel = "Downloads";
             PlayerHolder.info = null; info = null;
-            title.setText(PlayerHolder.title); chName.setText("Unduhan"); stats.setText("");
+            title.setText(PlayerHolder.title); chName.setText("Downloads"); stats.setText("");
             player.setMediaSource(Streams.file(file));
             player.prepare(); player.setPlayWhenReady(true);
             startSvc();
@@ -410,7 +509,7 @@ public class PlayerActivity extends Activity {
         final String u = url;
         if (u.equals(PlayerHolder.url) && PlayerHolder.info != null) { bind(PlayerHolder.info, false); return; }
         final int g = ++gen;
-        title.setText("Memuat…");
+        title.setText("Loading…");
         ctl.setLoading(true);
         new Thread(() -> {
             try {
@@ -418,7 +517,7 @@ public class PlayerActivity extends Activity {
                 runOnUiThread(() -> { if (g != gen) return; PlayerHolder.url = u; PlayerHolder.info = si; bind(si, true); });
             } catch (Throwable e) {
                 runOnUiThread(() -> { ctl.setLoading(false);
-                    title.setText((Auth.loggedIn(this) ? "" : "Login dulu lewat tab Anda (YouTube memblokir akses anonim).\n\n") + "Gagal memuat: " + e); });
+                    title.setText((Auth.loggedIn(this) ? "" : "Log in via the You tab (YouTube blocks anonymous access).\n\n") + "Failed to load: " + e); });
             }
         }).start();
     }
@@ -443,7 +542,7 @@ public class PlayerActivity extends Activity {
         if (likes >= 0) likeP.setText(Cards.count(likes));
         String date = "";
         try { date = Rf.str(Rf.call(si, "getTextualUploadDate")); if (date.equals("null")) date = ""; } catch (Exception ignored) { }
-        stats.setText((si.getViewCount() >= 0 ? Cards.count(si.getViewCount()) + " x ditonton" : "") + (date.isEmpty() ? "" : "  •  " + date));
+        stats.setText((si.getViewCount() >= 0 ? Cards.count(si.getViewCount()) + " views" : "") + (date.isEmpty() ? "" : "  •  " + date));
         try {
             String c = Rf.text(si.getDescription());
             desc.setText(c.contains("<") || c.contains("&") ? Html.fromHtml(c.replace("\n", "<br>"), 0) : c);
@@ -456,8 +555,9 @@ public class PlayerActivity extends Activity {
         adapter.notifyDataSetChanged();
         lv.setSelection(0);
         comments.clear(); cAdapter.notifyDataSetChanged();
-        cCount.setText("Komentar"); cPreview.setText("Ketuk untuk melihat komentar");
+        cCount.setText("Comments"); cPreview.setText("Tap to view comments");
         showComments(false);
+        refreshQueue();
         loadComments();
         Store.addFront(this, "history", new Video(si.getUrl().replaceAll(".*v=", ""), si.getName(), si.getUploaderName(), th,
                 stats.getText().toString(), Cards.dur(si.getDuration())), 100);
@@ -484,7 +584,7 @@ public class PlayerActivity extends Activity {
             player.setPlaybackParameters(new PlaybackParameters(curSpeed));
             player.prepare(); player.setPlayWhenReady(true);
             ctl.setLoading(false);
-        } catch (Throwable e) { ctl.setLoading(false); title.setText("Gagal memutar: " + e); }
+        } catch (Throwable e) { ctl.setLoading(false); title.setText("Playback failed: " + e); }
     }
 
     private void updQualityLabel() {
@@ -498,9 +598,9 @@ public class PlayerActivity extends Activity {
         if (info == null) return;
         final List<String> vals = new ArrayList<>();
         List<String> labels = new ArrayList<>();
-        vals.add("auto"); labels.add("Otomatis (disarankan)");
+        vals.add("auto"); labels.add("Auto (recommended)");
         for (int hh : Streams.heights(info)) { vals.add(String.valueOf(hh)); labels.add(hh + "p"); }
-        new AlertDialog.Builder(this).setTitle("Kualitas").setItems(labels.toArray(new String[0]), (dlg, i) -> {
+        new AlertDialog.Builder(this).setTitle("Quality").setItems(labels.toArray(new String[0]), (dlg, i) -> {
             Store.setQuality(this, vals.get(i)); updQualityLabel(); play(player.getCurrentPosition());
         }).show();
     }
@@ -509,7 +609,7 @@ public class PlayerActivity extends Activity {
         final float[] v = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
         String[] l = new String[v.length];
         for (int i = 0; i < v.length; i++) l[i] = v[i] == 1f ? "Normal" : v[i] + "x";
-        new AlertDialog.Builder(this).setTitle("Kecepatan").setItems(l, (dlg, i) -> {
+        new AlertDialog.Builder(this).setTitle("Speed").setItems(l, (dlg, i) -> {
             curSpeed = v[i]; player.setPlaybackParameters(new PlaybackParameters(curSpeed)); updQualityLabel();
         }).show();
     }
@@ -517,7 +617,7 @@ public class PlayerActivity extends Activity {
     private void share() {
         if (PlayerHolder.url.isEmpty()) return;
         startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, PlayerHolder.title + "\n" + PlayerHolder.url), "Bagikan"));
+                .putExtra(Intent.EXTRA_TEXT, PlayerHolder.title + "\n" + PlayerHolder.url), "Share"));
     }
 
     private void startMix() {
@@ -534,7 +634,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void rate(boolean like) {
-        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Login dulu di tab Anda", Toast.LENGTH_SHORT).show(); return; }
+        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Log in via the You tab", Toast.LENGTH_SHORT).show(); return; }
         if (PlayerHolder.url.isEmpty()) return;
         final String id = PlayerHolder.url.replaceAll(".*v=", "");
         final String ep;
@@ -543,7 +643,7 @@ public class PlayerActivity extends Activity {
         updRate();
         new Thread(() -> {
             try { Auth.raw(this, ep, new JSONObject().put("target", new JSONObject().put("videoId", id)), true); }
-            catch (Throwable e) { runOnUiThread(() -> Toast.makeText(this, "Gagal: " + e.getMessage(), Toast.LENGTH_SHORT).show()); }
+            catch (Throwable e) { runOnUiThread(() -> Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_SHORT).show()); }
         }).start();
     }
 
@@ -555,34 +655,63 @@ public class PlayerActivity extends Activity {
 
     private void setSubStyle() {
         GradientDrawable2.apply(subBtn, subscribed, d);
-        subBtn.setText(subscribed ? "Berlangganan ✓" : "Berlangganan");
+        subBtn.setText(subscribed ? "Subscribed ✓" : "Subscribe");
     }
 
     private void toggleSub() {
         String cid = channelId();
         if (cid == null) return;
-        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Login dulu di tab Anda", Toast.LENGTH_SHORT).show(); return; }
+        if (!Auth.loggedIn(this)) { Toast.makeText(this, "Log in via the You tab", Toast.LENGTH_SHORT).show(); return; }
         final boolean target = !subscribed;
         subscribed = target; setSubStyle();
         final String c = cid;
         new Thread(() -> {
             try { Auth.raw(this, target ? "subscription/subscribe" : "subscription/unsubscribe",
                     new JSONObject().put("channelIds", new org.json.JSONArray().put(c)), true); }
-            catch (Throwable e) { runOnUiThread(() -> { subscribed = !target; setSubStyle(); Toast.makeText(this, "Gagal: " + e.getMessage(), Toast.LENGTH_SHORT).show(); }); }
+            catch (Throwable e) { runOnUiThread(() -> { subscribed = !target; setSubStyle(); Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_SHORT).show(); }); }
         }).start();
     }
 
     private void openChannel() {
         String cid = channelId();
-        if (cid == null) { Toast.makeText(this, "Channel tidak tersedia", Toast.LENGTH_SHORT).show(); return; }
+        if (cid == null) { Toast.makeText(this, "Channel unavailable", Toast.LENGTH_SHORT).show(); return; }
         startActivity(new Intent(this, ChannelActivity.class).putExtra("id", cid)
                 .putExtra("name", info.getUploaderName()).putExtra("avatar", avatarOf(info)));
     }
 
     // ================= komentar =================
-    private void showComments(boolean on) {
-        commentsPane.setVisibility(on ? View.VISIBLE : View.GONE);
-        lv.setVisibility(on ? View.GONE : View.VISIBLE);
+    private void showComments(boolean on) { wantComments = on; updatePanes(); }
+
+    private void updatePanes() {
+        boolean hasQ = PlayerHolder.queue != null && PlayerHolder.queueTitle != null;
+        boolean c = wantComments && !fs && !inPip;
+        boolean q = hasQ && wantQueue && !wantComments && !fs && !inPip;
+        boolean l = !fs && !inPip && !c && !q;
+        commentsPane.setVisibility(c ? View.VISIBLE : View.GONE);
+        queuePane.setVisibility(q ? View.VISIBLE : View.GONE);
+        lv.setVisibility(l ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshQueue() {
+        List<Video> q = PlayerHolder.queue;
+        if (q != null && PlayerHolder.queueTitle != null) {
+            qTitle.setText(PlayerHolder.queueTitle);
+            qSub.setText(PlayerHolder.queueTitle.startsWith("Mix") ? "Mixes are playlists YouTube makes for you" : q.size() + " videos");
+            qAdapter.notifyDataSetChanged();
+            qList.setSelection(Math.max(0, PlayerHolder.qIndex - 1));
+        }
+        updatePanes();
+    }
+
+    private void shuffleQueue() {
+        List<Video> q = PlayerHolder.queue;
+        if (q == null || q.size() < 2) return;
+        q = new ArrayList<>(q);
+        Video cur = q.remove(Math.max(0, Math.min(PlayerHolder.qIndex, q.size() - 1)));
+        Collections.shuffle(q);
+        q.add(0, cur);
+        PlayerHolder.queue = q; PlayerHolder.qIndex = 0;
+        refreshQueue(); hud("Shuffled");
     }
 
     private void loadComments() {
@@ -605,20 +734,20 @@ public class PlayerActivity extends Activity {
                 runOnUiThread(() -> {
                     if (g != gen) return;
                     comments.clear(); comments.addAll(rows); cAdapter.notifyDataSetChanged();
-                    cCount.setText("Komentar  " + rows.size() + (rows.size() >= 20 ? "+" : ""));
-                    cPreview.setText(rows.isEmpty() ? "Belum ada komentar" : rows.get(0)[0] + ": " + rows.get(0)[2]);
+                    cCount.setText("Comments  " + rows.size() + (rows.size() >= 20 ? "+" : ""));
+                    cPreview.setText(rows.isEmpty() ? "No comments yet" : rows.get(0)[0] + ": " + rows.get(0)[2]);
                 });
             } catch (Throwable e) {
-                runOnUiThread(() -> { if (g == gen) cPreview.setText("Komentar tidak tersedia"); });
+                runOnUiThread(() -> { if (g == gen) cPreview.setText("Comments unavailable"); });
             }
         }).start();
     }
 
     // ================= unduh =================
     private void download() {
-        if (info == null) { Toast.makeText(this, "Belum siap", Toast.LENGTH_SHORT).show(); return; }
-        String[] opts = {"Video – simpan di aplikasi (seperti YouTube)", "Video – simpan sebagai file di Download", "Audio saja – file di Download"};
-        new AlertDialog.Builder(this).setTitle("Unduh").setItems(opts, (dlg, i) -> startDownload(i)).show();
+        if (info == null) { Toast.makeText(this, "Not ready", Toast.LENGTH_SHORT).show(); return; }
+        String[] opts = {"Video – save in app", "Video – save to Downloads folder", "Audio only – save to Downloads"};
+        new AlertDialog.Builder(this).setTitle("Download").setItems(opts, (dlg, i) -> startDownload(i)).show();
     }
 
     private void startDownload(int mode) {
@@ -628,12 +757,12 @@ public class PlayerActivity extends Activity {
                 org.schabi.newpipe.extractor.stream.AudioStream best = null;
                 for (org.schabi.newpipe.extractor.stream.AudioStream s : info.getAudioStreams())
                     if (best == null || s.getAverageBitrate() > best.getAverageBitrate()) best = s;
-                if (best == null) { Toast.makeText(this, "Audio tidak tersedia", Toast.LENGTH_SHORT).show(); return; }
+                if (best == null) { Toast.makeText(this, "Audio unavailable", Toast.LENGTH_SHORT).show(); return; }
                 url = best.getContent(); ext = ".m4a";
             } else {
                 VideoStream best = null;
                 for (VideoStream s : info.getVideoStreams()) if (best == null || s.getHeight() > best.getHeight()) best = s;
-                if (best == null) { Toast.makeText(this, "Stream video gabungan tidak tersedia", Toast.LENGTH_SHORT).show(); return; }
+                if (best == null) { Toast.makeText(this, "No combined video stream available", Toast.LENGTH_SHORT).show(); return; }
                 url = best.getContent(); ext = ".mp4";
             }
             String fname = info.getName().replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
@@ -646,11 +775,11 @@ public class PlayerActivity extends Activity {
                 r.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_MOVIES, fname);
                 String path = new File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), fname).getAbsolutePath();
                 Store.addFront(this, "downloads", new Video(path, info.getName(), info.getUploaderName(),
-                        PlayerHolder.thumb, "Unduhan", Cards.dur(info.getDuration()), "d"), 200);
+                        PlayerHolder.thumb, "Downloads", Cards.dur(info.getDuration()), "d"), 200);
             } else r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fname);
             ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
-            Toast.makeText(this, "Mengunduh… lihat notifikasi", Toast.LENGTH_LONG).show();
-        } catch (Throwable e) { Toast.makeText(this, "Unduhan gagal: " + e, Toast.LENGTH_LONG).show(); }
+            Toast.makeText(this, "Downloading… see notification", Toast.LENGTH_LONG).show();
+        } catch (Throwable e) { Toast.makeText(this, "Download failed: " + e, Toast.LENGTH_LONG).show(); }
     }
 
     // ================= layar penuh / rotasi / PiP =================
@@ -663,8 +792,7 @@ public class PlayerActivity extends Activity {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             h.postDelayed(() -> { if (!fs) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); }, 1500);
         }
-        lv.setVisibility(on ? View.GONE : (commentsPane.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-        commentsPane.setVisibility(on ? View.GONE : commentsPane.getVisibility());
+        updatePanes();
         box.setLayoutParams(new LinearLayout.LayoutParams(-1, on ? -1 : playerH));
         getWindow().getDecorView().setSystemUiVisibility(on
                 ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
@@ -690,7 +818,7 @@ public class PlayerActivity extends Activity {
         super.onPictureInPictureModeChanged(in, c);
         inPip = in;
         ctl.setVisibility(in ? View.GONE : View.VISIBLE);
-        lv.setVisibility(in || fs ? View.GONE : View.VISIBLE);
+        updatePanes();
     }
 
     @Override protected void onDestroy() {
@@ -708,6 +836,6 @@ final class GradientDrawable2 {
         g.setCornerRadius(40 * d);
         g.setColor(on ? 0x55FFFFFF : 0xFFFFFFFF);
         t.setBackground(g);
-        t.setTextColor(on ? 0xFFFFFFFF : 0xFF04121F);
+        t.setTextColor(on ? 0xFFFFFFFF : 0xFF050505);
     }
 }

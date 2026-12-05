@@ -132,7 +132,7 @@ public class ShortsActivity extends Activity {
                     if (idx < 0 && !list.isEmpty()) go(0);
                 });
             } catch (Throwable e) {
-                runOnUiThread(() -> { loadingMore = false; pb.setVisibility(View.GONE); Toast.makeText(this, "Gagal memuat Shorts: " + e, Toast.LENGTH_LONG).show(); });
+                runOnUiThread(() -> { loadingMore = false; pb.setVisibility(View.GONE); Toast.makeText(this, "Failed to load Shorts: " + e, Toast.LENGTH_LONG).show(); });
             }
         }).start();
     }
@@ -157,7 +157,7 @@ public class ShortsActivity extends Activity {
                     pb.setVisibility(View.GONE);
                 });
             } catch (Throwable e) {
-                runOnUiThread(() -> { if (my == seq) { pb.setVisibility(View.GONE); title.setText("Gagal memutar: " + e); } });
+                runOnUiThread(() -> { if (my == seq) { pb.setVisibility(View.GONE); title.setText("Playback failed: " + e); } });
             }
         }).start();
     }
@@ -168,15 +168,15 @@ public class ShortsActivity extends Activity {
         new Thread(() -> {
             try {
                 Auth.raw(this, "like/like", new JSONObject().put("target", new JSONObject().put("videoId", id)), true);
-                runOnUiThread(() -> Toast.makeText(this, "Disukai 👍", Toast.LENGTH_SHORT).show());
-            } catch (Throwable e) { runOnUiThread(() -> Toast.makeText(this, "Gagal: " + e.getMessage(), Toast.LENGTH_SHORT).show()); }
+                runOnUiThread(() -> Toast.makeText(this, "Liked 👍", Toast.LENGTH_SHORT).show());
+            } catch (Throwable e) { runOnUiThread(() -> Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_SHORT).show()); }
         }).start();
     }
 
     private void share() {
         if (idx < 0) return;
         startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, list.get(idx).url()), "Bagikan"));
+                .putExtra(Intent.EXTRA_TEXT, list.get(idx).url()), "Share"));
     }
 
     @Override protected void onPause() { super.onPause(); player.pause(); }

@@ -102,7 +102,7 @@ final class PlayerControls extends FrameLayout {
         c.setText(t); c.setTextColor(0xFFFFFFFF); c.setTextSize(12);
         c.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0x55062A44); g.setStroke(Math.round(d), 0x66FFFFFF); g.setCornerRadius(20 * d);
+        g.setColor(0x551C1C1C); g.setStroke(Math.round(d), 0x66FFFFFF); g.setCornerRadius(20 * d);
         c.setBackground(g);
         return c;
     }
@@ -140,7 +140,7 @@ final class PlayerControls extends FrameLayout {
         m.addView(ring, new FrameLayout.LayoutParams(Math.round(96 * d), Math.round(96 * d), Gravity.CENTER));
         play = icon(R.drawable.ic_pause, 30, 14);
         GradientDrawable pg = new GradientDrawable();
-        pg.setShape(GradientDrawable.OVAL); pg.setColor(0x66062A44); pg.setStroke(Math.round(d), 0x77FFFFFF);
+        pg.setShape(GradientDrawable.OVAL); pg.setColor(0x661C1C1C); pg.setStroke(Math.round(d), 0x77FFFFFF);
         play.setBackground(pg);
         play.setOnClickListener(v -> { player.setPlayWhenReady(!player.getPlayWhenReady()); poke(); });
         m.addView(play, new FrameLayout.LayoutParams(Math.round(58 * d), Math.round(58 * d), Gravity.CENTER));

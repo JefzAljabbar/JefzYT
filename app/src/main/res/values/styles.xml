@@ -11,7 +11,7 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
-    <color name="bg">#04121F</color>
+    <color name="bg">#050505</color>
     <color name="red">#FF0033</color>
     <color name="icon_bg">#FF0033</color>
 </resources>

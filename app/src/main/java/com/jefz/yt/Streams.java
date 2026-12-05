@@ -55,9 +55,7 @@ final class Streams {
         }
         AudioStream a = null;
         for (AudioStream s : si.getAudioStreams()) {
-            boolean m4a = s.getFormat() == MediaFormat.M4A;
-            if (a == null || (m4a && a.getFormat() != MediaFormat.M4A)
-                    || (m4a == (a.getFormat() == MediaFormat.M4A) && s.getAverageBitrate() > a.getAverageBitrate())) a = s;
+            if (a == null || rank(s) > rank(a) || (rank(s) == rank(a) && s.getAverageBitrate() > a.getAverageBitrate())) a = s;
         }
         if (v != null && a != null) {
             return new MergingMediaSource(
@@ -65,6 +63,17 @@ final class Streams {
                     f.createMediaSource(MediaItem.fromUri(Uri.parse(a.getContent()))));
         }
         return f.createMediaSource(MediaItem.fromUri(Uri.parse(si.getVideoStreams().get(0).getContent())));
+    }
+
+    /** Prioritas: trek audio asli (bukan dubbing), lalu M4A. */
+    private static int rank(AudioStream s) {
+        int r = s.getFormat() == MediaFormat.M4A ? 1 : 0;
+        try {
+            Object t = Rf.call(s, "getAudioTrackType");
+            if (t != null && t.toString().equals("ORIGINAL")) r += 4;
+            else if (t != null) r -= 2;   // DUBBED / DESCRIPTIVE / SECONDARY
+        } catch (Exception ignored) { }
+        return r;
     }
 
     static MediaSource file(String path) {

@@ -24,6 +24,10 @@ final class FeedList {
     final Activity a;
     final ListView lv;
     final List<Video> items = new ArrayList<>();
+    final List<Video> shown = new ArrayList<>();
+    String q = "", typ = "", queueTitle;
+    boolean rows;
+    private final float dens;
     final ProgressBar pb;
     final BaseAdapter ad;
     AbsListView.OnScrollListener hook;
@@ -36,18 +40,20 @@ final class FeedList {
     private int gen;
 
     FeedList(Activity act, final float d) {
-        a = act;
+        a = act; dens = d;
         lv = new ListView(a);
         lv.setDivider(null); lv.setDividerHeight(Math.round(12 * d));
         lv.setClipToPadding(false);
         ad = new BaseAdapter() {
-            public int getCount() { return items.size(); }
-            public Object getItem(int i) { return items.get(i); }
+            public int getCount() { return shown.size(); }
+            public Object getItem(int i) { return shown.get(i); }
             public long getItemId(int i) { return i; }
-            public View getView(int i, View cv, ViewGroup p) { return Cards.card(a, items.get(i), d); }
+            public View getView(int i, View cv, ViewGroup p) {
+                return rows ? Cards.row(a, shown.get(i), d, false) : Cards.card(a, shown.get(i), d);
+            }
         };
         lv.setAdapter(ad);
-        lv.setOnItemClickListener((p, v, i, id) -> { if (i < items.size()) Nav.open(a, items.get(i), items, i); });
+        lv.setOnItemClickListener((p, v, i, id) -> { if (i < shown.size()) Nav.open(a, shown.get(i), shown, i, queueTitle); });
         lv.setOnScrollListener(new AbsListView.OnScrollListener() {
             public void onScrollStateChanged(AbsListView v, int s) { if (hook != null) hook.onScrollStateChanged(v, s); }
             public void onScroll(AbsListView v, int first, int vis, int total) {
@@ -64,8 +70,19 @@ final class FeedList {
 
     void load(Loader l) {
         loader = l; token = null; gen++;
-        items.clear(); ad.notifyDataSetChanged();
+        items.clear(); applyFilter();
         fetch(true);
+    }
+
+    void applyFilter() {
+        shown.clear();
+        String lq = q.toLowerCase();
+        for (Video v : items) {
+            if (!typ.isEmpty() && !v.type.equals(typ)) continue;
+            if (!lq.isEmpty() && !(v.title.toLowerCase().contains(lq) || v.channel.toLowerCase().contains(lq))) continue;
+            shown.add(v);
+        }
+        ad.notifyDataSetChanged();
     }
 
     void reload() { if (loader != null) load(loader); }
@@ -86,7 +103,7 @@ final class FeedList {
                         if (have.add(v.id)) items.add(v);
                     }
                     token = p.next; loading = false; pb.setVisibility(View.GONE);
-                    ad.notifyDataSetChanged();
+                    applyFilter();
                     if (onPage != null) onPage.got(p, first);
                     if (onDone != null) onDone.run();
                 });
@@ -95,7 +112,7 @@ final class FeedList {
                     if (g != gen) return;
                     loading = false; token = null; pb.setVisibility(View.GONE);
                     if (onDone != null) onDone.run();
-                    if (first) Toast.makeText(a, "Gagal memuat: " + e, Toast.LENGTH_LONG).show();
+                    if (first) Toast.makeText(a, "Failed to load: " + e, Toast.LENGTH_LONG).show();
                 });
             }
         }).start();

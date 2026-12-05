@@ -62,7 +62,7 @@ public final class Net extends Downloader {
 
     /** Latar air beranimasi di belakang konten. */
     public static android.view.View wrap(Activity a, android.view.View content) {
-        a.getWindow().setBackgroundDrawable(new ColorDrawable(0xFF04121F));
+        a.getWindow().setBackgroundDrawable(new ColorDrawable(0xFF050505));
         android.widget.FrameLayout f = new android.widget.FrameLayout(a);
         f.addView(new WaterView(a), new android.widget.FrameLayout.LayoutParams(-1, -1));
         f.addView(content, new android.widget.FrameLayout.LayoutParams(-1, -1));
