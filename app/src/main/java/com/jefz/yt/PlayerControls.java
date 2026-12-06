@@ -18,7 +18,7 @@ import java.util.Locale;
 
 /** Kontrol pemutar bertema kaca: slider mentok bawah, waktu & fullscreen di atas slider, ring loading besar. */
 final class PlayerControls extends FrameLayout {
-    interface Cb { void minimize(); void fullscreen(); void quality(); void speed(); }
+    interface Cb { void minimize(); void fullscreen(); void quality(); void speed(); void next(); void prev(); }
 
     /** Slider tipis di dasar video. */
     static final class TimeBar extends View {
@@ -144,8 +144,17 @@ final class PlayerControls extends FrameLayout {
         play.setBackground(pg);
         play.setOnClickListener(v -> { player.setPlayWhenReady(!player.getPlayWhenReady()); poke(); });
         m.addView(play, new FrameLayout.LayoutParams(Math.round(58 * d), Math.round(58 * d), Gravity.CENTER));
-        mid = m;
-        addView(m, new LayoutParams(Math.round(96 * d), Math.round(96 * d), Gravity.CENTER));
+        LinearLayout midRow = new LinearLayout(c);
+        midRow.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView prev = icon(R.drawable.ic_prev, 28, 14);
+        prev.setOnClickListener(v -> { cb.prev(); poke(); });
+        ImageView next = icon(R.drawable.ic_next, 28, 14);
+        next.setOnClickListener(v -> { cb.next(); poke(); });
+        midRow.addView(prev, new LinearLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d)));
+        midRow.addView(m, new LinearLayout.LayoutParams(Math.round(96 * d), Math.round(96 * d)));
+        midRow.addView(next, new LinearLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d)));
+        mid = midRow;
+        addView(midRow, new LayoutParams(-2, -2, Gravity.CENTER));
 
         // bawah: [waktu ........ fullscreen] lalu slider mentok bawah
         LinearLayout b = new LinearLayout(c);

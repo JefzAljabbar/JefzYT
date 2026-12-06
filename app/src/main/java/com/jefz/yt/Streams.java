@@ -66,8 +66,15 @@ final class Streams {
     }
 
     static MediaSource build(StreamInfo si, int maxH) {
-        OkHttpDataSource.Factory df = new OkHttpDataSource.Factory(Net.CLIENT).setUserAgent(Net.UA);
+        final OkHttpDataSource.Factory ok = new OkHttpDataSource.Factory(Net.CLIENT).setUserAgent(Net.UA);
+        androidx.media3.datasource.DataSource.Factory df = () -> new ChunkedDataSource(ok.createDataSource());
         ProgressiveMediaSource.Factory f = new ProgressiveMediaSource.Factory(df);
+        // kualitas rendah: pakai stream gabungan (1 permintaan, tidak di-throttle) -> langsung main
+        if (maxH <= 360 && !si.getVideoStreams().isEmpty()) {
+            VideoStream m = null;
+            for (VideoStream x : si.getVideoStreams()) if (m == null || x.getHeight() > m.getHeight()) m = x;
+            return f.createMediaSource(MediaItem.fromUri(Uri.parse(m.getContent())));
+        }
         VideoStream v = null;
         for (VideoStream s : si.getVideoOnlyStreams()) {
             if (s.getHeight() > maxH) continue;
@@ -95,6 +102,20 @@ final class Streams {
             else if (t != null) r -= 2;   // DUBBED / DESCRIPTIVE / SECONDARY
         } catch (Exception ignored) { }
         return r;
+    }
+
+    static void invalidate(String url) { synchronized (IC) { IC.remove(url); } }
+
+    static String avatar(StreamInfo si) {
+        try {
+            Object l = Rf.call(si, "getUploaderAvatars");
+            if (l instanceof List && !((List<?>) l).isEmpty()) {
+                List<?> li = (List<?>) l;
+                return Rf.str(Rf.call(li.get(li.size() - 1), "getUrl"));
+            }
+        } catch (Exception ignored) { }
+        try { Object u = Rf.call(si, "getUploaderAvatarUrl"); if (u != null) return u.toString(); } catch (Exception ignored) { }
+        return null;
     }
 
     static MediaSource file(String path) {

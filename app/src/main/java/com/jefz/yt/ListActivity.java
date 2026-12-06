@@ -97,7 +97,7 @@ public class ListActivity extends Activity {
         }
 
         fl.lv.setPadding(0, p / 2, 0, p);
-        root.addView(fl.lv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(fl.sr, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
         stack.addView(fl.pb, fl.pbParams(d));
         setContentView(Net.wrap(this, stack));

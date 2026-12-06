@@ -68,17 +68,12 @@ public class MainActivity extends Activity {
         home = new FeedList(this, d);
         home.skipShorts = true;
         home.hook = scrollHook(true);
-        sr = new SwipeRefreshLayout(this);
-        sr.setColorSchemeColors(0xFFFFFFFF);
-        sr.setProgressBackgroundColorSchemeColor(0xCC1C1C1C);
-        sr.setOnRefreshListener(() -> home.reload());
-        home.onDone = () -> sr.setRefreshing(false);
-        sr.addView(home.lv);
+        sr = home.sr;
         stack.addView(sr, new FrameLayout.LayoutParams(-1, -1));
         subs = new FeedList(this, d);
         subs.hook = scrollHook(false);
-        subs.lv.setVisibility(View.GONE);
-        stack.addView(subs.lv, new FrameLayout.LayoutParams(-1, -1));
+        subs.sr.setVisibility(View.GONE);
+        stack.addView(subs.sr, new FrameLayout.LayoutParams(-1, -1));
 
         needLogin = new LinearLayout(this);
         needLogin.setOrientation(LinearLayout.VERTICAL);
@@ -103,6 +98,7 @@ public class MainActivity extends Activity {
         subs.rows = true;
         subs.lv.setDividerHeight(dp(4));
         bgHeader = bgView(); stack.addView(bgHeader, new FrameLayout.LayoutParams(-1, dp(120), Gravity.TOP));
+        bgHeader.setVisibility(View.GONE);
         buildHeader();
         bgMini = bgView(); stack.addView(bgMini, new FrameLayout.LayoutParams(-1, dp(66), Gravity.BOTTOM));
         bgMini.setVisibility(View.GONE);
@@ -112,6 +108,7 @@ public class MainActivity extends Activity {
         });
         buildMini();
         bgNav = bgView(); stack.addView(bgNav, new FrameLayout.LayoutParams(-1, dp(58), Gravity.BOTTOM));
+        bgNav.setVisibility(View.GONE);
         buildNav();
 
         setContentView(Net.wrap(this, stack));
@@ -138,7 +135,7 @@ public class MainActivity extends Activity {
     private void buildHeader() {
         header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackground(null);
+        header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF2050505, 0xCC050505, 0x00050505}));
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), 0, dp(12), 0);
@@ -245,13 +242,33 @@ public class MainActivity extends Activity {
         });
         mini.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
         mini.setOnClickListener(v -> openPlayer());
-        mini.setOnTouchListener(new View.OnTouchListener() {   // tarik ke atas = buka pemutar
-            float y0; boolean done;
+        mini.setOnTouchListener(new View.OnTouchListener() {   // mini mengikuti jari saat ditarik ke atas, lalu pemutar naik dari posisi itu
+            float y0, base; boolean drag;
             public boolean onTouch(View v, android.view.MotionEvent e) {
-                int a = e.getActionMasked();
-                if (a == android.view.MotionEvent.ACTION_DOWN) { y0 = e.getRawY(); done = false; }
-                else if (a == android.view.MotionEvent.ACTION_MOVE && !done && y0 - e.getRawY() > dp(30)) { done = true; openPlayer(); }
-                return done;
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: y0 = e.getRawY(); base = mini.getTranslationY(); drag = false; return false;
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        float dy = y0 - e.getRawY();
+                        if (!drag && dy > dp(8)) drag = true;
+                        if (drag) { float ty = base - Math.min(dy, dp(420)); mini.setTranslationY(ty); bgMini.setTranslationY(ty); }
+                        return drag;
+                    }
+                    case android.view.MotionEvent.ACTION_UP: case android.view.MotionEvent.ACTION_CANCEL: {
+                        if (!drag) return false;
+                        drag = false;
+                        float dy = y0 - e.getRawY();
+                        final float b0 = base;
+                        if (dy > dp(60) && e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                            openPlayerFrom((int) mini.getY());
+                            mini.postDelayed(() -> { mini.setTranslationY(b0); bgMini.setTranslationY(b0); }, 400);
+                        } else {
+                            mini.animate().translationY(b0).setDuration(150).start();
+                            bgMini.animate().translationY(b0).setDuration(150).start();
+                        }
+                        return true;
+                    }
+                }
+                return false;
             }
         });
         mini.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
@@ -259,6 +276,19 @@ public class MainActivity extends Activity {
             if (lp.height != bt - t) { lp.height = bt - t; bgMini.setLayoutParams(lp); }
         });
         stack.addView(mini, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    }
+
+    private void openShorts() { startActivityForResult(new Intent(this, ShortsActivity.class), 7); }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 7 && res == RESULT_OK && data != null) selectTab(data.getIntExtra("tab", 0));   // dari Shorts geser kiri/kanan
+    }
+
+    private void openPlayerFrom(int fromY) {
+        Intent i = new Intent(this, PlayerActivity.class).putExtra("fromY", fromY);
+        if (!PlayerHolder.url.isEmpty()) i.setData(android.net.Uri.parse(PlayerHolder.url)); else i.putExtra("keep", true);
+        startActivity(i);
     }
 
     private void openPlayer() {
@@ -297,7 +327,7 @@ public class MainActivity extends Activity {
             tx.setPadding(0, dp(2), 0, 0);
             t.addView(tx, new LinearLayout.LayoutParams(-1, -2));
             t.setOnClickListener(v -> {
-                if (idx == 1) { startActivity(new Intent(this, ShortsActivity.class)); return; }
+                if (idx == 1) { openShorts(); return; }
                 if (idx == tab && idx == 0) { home.lv.smoothScrollToPosition(0); setNav(true); return; }
                 selectTab(idx);
             });
@@ -327,11 +357,10 @@ public class MainActivity extends Activity {
         sr.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         amb1.setVisibility(i == 0 ? View.VISIBLE : View.GONE); amb2.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         boolean in = Auth.loggedIn(this);
-        subs.lv.setVisibility(i == 2 && in ? View.VISIBLE : View.GONE);
+        subs.sr.setVisibility(i == 2 && in ? View.VISIBLE : View.GONE);
         needLogin.setVisibility(i == 2 && !in ? View.VISIBLE : View.GONE);
         you.setVisibility(i == 3 ? View.VISIBLE : View.GONE);
         header.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
-        bgHeader.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         if (i == 2 && in && !subsLoaded) { subsLoaded = true; subs.load(FeedList.browse(this, "FEsubscriptions", null), "browse:FEsubscriptions"); }
         if (i == 3) buildYou();
         layoutBars();
@@ -403,18 +432,34 @@ public class MainActivity extends Activity {
         if (!bt.equals(ambBot)) { ambBot = bt; Cards.blur(this, bt, amb2); }
     }
 
+    private boolean swiping;
+
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
         int a = ev.getActionMasked();
         if (a == android.view.MotionEvent.ACTION_DOWN) {
-            swX = ev.getRawX(); swY = ev.getRawY();
+            swX = ev.getRawX(); swY = ev.getRawY(); swiping = false;
             swipeOk = !inHScroll(getWindow().getDecorView(), (int) swX, (int) swY);   // jangan pindah tab saat menggeser baris horizontal
-        } else if (a == android.view.MotionEvent.ACTION_UP && swipeOk) {
+        } else if (swipeOk && !swiping && a == android.view.MotionEvent.ACTION_MOVE) {
             float dx = ev.getRawX() - swX, dy = ev.getRawY() - swY;
-            if (Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 2f) {
-                int np = dx < 0 ? tab + 1 : tab - 1;
-                if (np == 1) startActivity(new Intent(this, ShortsActivity.class));
-                else if (np >= 0 && np <= 3) selectTab(np);
+            if (Math.abs(dx) > dp(24) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                swiping = true;   // batalkan sentuhan di item supaya tidak terbuka sebagai klik
+                android.view.MotionEvent c = android.view.MotionEvent.obtain(ev);
+                c.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(c);
+                c.recycle();
             }
+        }
+        if (swiping) {
+            if (a == android.view.MotionEvent.ACTION_UP) {
+                swiping = false;
+                float dx = ev.getRawX() - swX, dy = ev.getRawY() - swY;
+                if (Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    int np = dx < 0 ? tab + 1 : tab - 1;
+                    if (np == 1) openShorts();
+                    else if (np >= 0 && np <= 3) selectTab(np);
+                }
+            } else if (a == android.view.MotionEvent.ACTION_CANCEL) swiping = false;
+            return true;
         }
         return super.dispatchTouchEvent(ev);
     }
@@ -436,7 +481,7 @@ public class MainActivity extends Activity {
     private List<View> sources() {
         List<View> l = new ArrayList<>();
         if (tab == 0) { l.add(amb1); l.add(amb2); l.add(sr); }
-        else if (tab == 2) { l.add(needLogin); l.add(subs.lv); }
+        else if (tab == 2) { l.add(needLogin); l.add(subs.sr); }
         else if (tab == 3) l.add(you);
         return l;
     }
@@ -451,8 +496,6 @@ public class MainActivity extends Activity {
         int w = stack.getWidth(), h = stack.getHeight();
         if (w == 0 || h == 0) return;
         List<View> src = sources();
-        if (header.getVisibility() == View.VISIBLE && header.getHeight() > 0) Blur.render(src, 0, header.getHeight(), w, bgHeader);
-        if (navShown && nav.getHeight() > 0) Blur.render(src, h - nav.getHeight(), nav.getHeight(), w, bgNav);
         if (mini.getVisibility() == View.VISIBLE && mini.getHeight() > 0) Blur.render(src, (int) mini.getY(), mini.getHeight(), w, bgMini);
     }
 

@@ -58,4 +58,20 @@ final class Store {
         for (int i = 0; i < Math.min(l.size(), 30); i++) a.put(l.get(i));
         sp(c).edit().putString("searches", a.toString()).apply();
     }
+
+    static Set<String> seen(Context c) {
+        Set<String> r = new LinkedHashSet<>();
+        try { JSONArray a = new JSONArray(sp(c).getString("seen", "[]")); for (int i = 0; i < a.length(); i++) r.add(a.getString(i)); }
+        catch (Exception ignored) { }
+        return r;
+    }
+
+    static void addSeen(Context c, String id) {
+        Set<String> s = seen(c);
+        s.add(id);
+        List<String> l = new ArrayList<>(s);
+        JSONArray a = new JSONArray();
+        for (int i = Math.max(0, l.size() - 600); i < l.size(); i++) a.put(l.get(i));
+        sp(c).edit().putString("seen", a.toString()).apply();
+    }
 }

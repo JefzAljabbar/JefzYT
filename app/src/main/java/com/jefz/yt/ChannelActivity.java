@@ -89,7 +89,7 @@ public class ChannelActivity extends Activity {
             if (pg.avatar != null && !pg.avatar.isEmpty() && avatar.getDrawable() == null) setAvatar(pg.avatar);
             if (pg.subs != null) subs.setText(pg.subs);
         };
-        root.addView(fl.lv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(fl.sr, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
         stack.addView(fl.pb, fl.pbParams(d));
         setContentView(Net.wrap(this, stack));

@@ -83,8 +83,8 @@ public class SearchActivity extends Activity {
         body.addView(sl, new FrameLayout.LayoutParams(-1, -1));
         fl = new FeedList(this, d);
         fl.lv.setPadding(0, p, 0, p);
-        fl.lv.setVisibility(View.GONE);
-        body.addView(fl.lv, new FrameLayout.LayoutParams(-1, -1));
+        fl.sr.setVisibility(View.GONE);
+        body.addView(fl.sr, new FrameLayout.LayoutParams(-1, -1));
         body.addView(fl.pb, fl.pbParams(d));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
         stack.addView(root, new FrameLayout.LayoutParams(-1, -1));
@@ -107,12 +107,12 @@ public class SearchActivity extends Activity {
         Store.addSearch(this, text);
         InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         im.hideSoftInputFromWindow(q.getWindowToken(), 0);
-        sl.setVisibility(View.GONE); fl.lv.setVisibility(View.VISIBLE);
+        sl.setVisibility(View.GONE); fl.sr.setVisibility(View.VISIBLE);
         fl.load(FeedList.search(this, text, null));
     }
 
     private void showSuggest() {
-        sl.setVisibility(View.VISIBLE); fl.lv.setVisibility(View.GONE);
+        sl.setVisibility(View.VISIBLE); fl.sr.setVisibility(View.GONE);
         final String s = q.getText().toString().trim();
         sugg.clear();
         for (String x : Store.searches(this)) if (s.isEmpty() || x.toLowerCase().contains(s.toLowerCase())) sugg.add(x);

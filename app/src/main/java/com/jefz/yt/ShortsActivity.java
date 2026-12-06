@@ -3,35 +3,128 @@ package com.jefz.yt;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.PorterDuff;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.*;
 import android.widget.*;
 
+import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.resource.bitmap.CircleCrop;
+
 import org.json.JSONObject;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
-/** Shorts: dua pemutar bergantian (video berikutnya sudah disiapkan), isi dari akun Google bila login. */
+/**
+ * Shorts: dua halaman (pemutar masing-masing) yang mengikuti jari. Video berikutnya sudah disiapkan,
+ * isi dari akun Google (beranda + langganan), video yang sudah dilihat tidak diulang.
+ */
 public class ShortsActivity extends Activity {
+    /** Satu halaman Short. */
+    private final class Page {
+        FrameLayout root; PlayerView pv; ImageView thumb, avatar; TextView chan, title; PlayerControls.TimeBar bar;
+        int bound = -1;
+    }
+
     private final List<Video> list = new ArrayList<>();
     private final ExoPlayer[] pl = new ExoPlayer[2];
-    private int cur = 0, prepIdx = -1, idx = -1, seq;
-    private PlayerView pv;
-    private TextView title, chan;
+    private final Page[] pg = new Page[2];
+    private int cur = 0, idx = -1;
+    private FrameLayout root;
+    private TextView hud;
+    private ImageView ind, fsBtn;
     private ProgressBar pb;
-    private ImageView fsBtn;
-    private String token, endpoint = "browse";
-    private boolean loadingMore, fill = true;
-    private float d;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private boolean fill = true, loading, dragging, hold, consumed;
+    private int dragTarget = -1, src = 0, srcPages = 0;
+    private String tok, srcEp = "browse";
+    private float d, downX, downY, lastY, vy;
+    private long lastT;
 
-    private static boolean isShort(Video v) { return v.type.equals("s"); }
+    private int dp(int v) { return Math.round(v * d); }
+
+    private static boolean isShort(Video v) { return v.type.equals("s") || v.dur.matches("0:\\d\\d"); }
+
+    private ImageView icon(int res, boolean glass) {
+        ImageView i = new ImageView(this);
+        i.setImageResource(res);
+        if (glass) i.setBackground(Net.pane(30, d));
+        int p = dp(13);
+        i.setPadding(p, p, p, p);
+        return i;
+    }
+
+    private Page makePage(final int pi) {
+        final Page p = new Page();
+        p.root = new FrameLayout(this);
+        p.root.setBackgroundColor(0xFF000000);
+        p.pv = new PlayerView(this);
+        p.pv.setUseController(false);
+        p.pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);   // bawaan: layar penuh
+        p.pv.setShutterBackgroundColor(0xFF000000);
+        p.root.addView(p.pv, new FrameLayout.LayoutParams(-1, -1));
+        p.thumb = new ImageView(this);
+        p.thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        p.root.addView(p.thumb, new FrameLayout.LayoutParams(-1, -1));
+
+        View shade = new View(this);   // gradasi gelap di bawah supaya teks terbaca
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xBB000000, 0x00000000}));
+        p.root.addView(shade, new FrameLayout.LayoutParams(-1, dp(260), Gravity.BOTTOM));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(dp(14), 0, dp(76), dp(18));
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        p.avatar = new ImageView(this);
+        row.addView(p.avatar, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        p.chan = new TextView(this);
+        p.chan.setTextColor(0xFFFFFFFF); p.chan.setTextSize(15); p.chan.setSingleLine(true);
+        p.chan.setTypeface(null, android.graphics.Typeface.BOLD);
+        p.chan.setPadding(dp(10), 0, 0, 0);
+        row.addView(p.chan);
+        info.addView(row);
+        p.title = new TextView(this);
+        p.title.setTextColor(0xFFFFFFFF); p.title.setTextSize(14); p.title.setMaxLines(2);
+        p.title.setPadding(0, dp(8), 0, 0);
+        info.addView(p.title);
+        p.root.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setGravity(Gravity.CENTER_HORIZONTAL);
+        side.addView(sideBtn(icon(R.drawable.ic_like, true), v -> like()));
+        side.addView(sideBtn(icon(R.drawable.ic_share, true), v -> share()));
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        sp.setMargins(0, 0, dp(10), dp(26));
+        p.root.addView(side, sp);
+
+        p.bar = new PlayerControls.TimeBar(this);
+        p.bar.cb = new PlayerControls.TimeBar.Seek() {
+            public void preview(long ms) { }
+            public void commit(long ms) { pl[pi].seekTo(ms); }
+        };
+        p.root.addView(p.bar, new FrameLayout.LayoutParams(-1, dp(14), Gravity.BOTTOM));
+        return p;
+    }
+
+    private View sideBtn(ImageView i, View.OnClickListener l) {
+        i.setOnClickListener(l);
+        i.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        lp.bottomMargin = dp(12);
+        i.setLayoutParams(lp);
+        return i;
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -39,178 +132,301 @@ public class ShortsActivity extends Activity {
         d = getResources().getDisplayMetrics().density;
         if (PlayerHolder.player != null) PlayerHolder.player.pause();
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF000000);
+        for (int i = 0; i < 2; i++) { pg[i] = makePage(i); root.addView(pg[i].root, new FrameLayout.LayoutParams(-1, -1)); }
         for (int i = 0; i < 2; i++) {
+            final int pi = i;
             pl[i] = new ExoPlayer.Builder(this).build();
             pl[i].setRepeatMode(Player.REPEAT_MODE_ONE);
+            pg[i].pv.setPlayer(pl[i]);
+            pl[i].addListener(new Player.Listener() {
+                @Override public void onRenderedFirstFrame() { pg[pi].thumb.animate().alpha(0f).setDuration(120).start(); }
+                @Override public void onPlaybackStateChanged(int s) { updSpinner(); }
+            });
         }
+        pg[1].root.setTranslationY(2000);
 
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF000000);
-        pv = new PlayerView(this);
-        pv.setUseController(false);
-        pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);   // bawaan: layar penuh
-        pv.setShutterBackgroundColor(0xFF000000);
-        pv.setKeepContentOnPlayerReset(true);
-        pv.setPlayer(pl[cur]);
-        root.addView(pv, new FrameLayout.LayoutParams(-1, -1));
-
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(Math.round(16 * d), 0, Math.round(80 * d), Math.round(40 * d));
-        chan = new TextView(this);
-        chan.setTextColor(0xFFFFFFFF); chan.setTextSize(15);
-        title = new TextView(this);
-        title.setTextColor(0xFFFFFFFF); title.setTextSize(14); title.setMaxLines(2);
-        info.addView(chan); info.addView(title);
-        root.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-
-        LinearLayout side = new LinearLayout(this);
-        side.setOrientation(LinearLayout.VERTICAL);
-        side.setGravity(Gravity.CENTER_HORIZONTAL);
-        side.addView(btn(R.drawable.ic_like, v -> like()));
-        side.addView(btn(R.drawable.ic_share, v -> share()));
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        sp.setMargins(0, 0, Math.round(10 * d), Math.round(60 * d));
-        root.addView(side, sp);
-
-        ImageView back = btn(R.drawable.ic_back, v -> finish());
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(Math.round(44 * d), Math.round(44 * d), Gravity.TOP | Gravity.START);
-        bp.setMargins(Math.round(12 * d), Math.round(36 * d), 0, 0);
-        back.setPadding(Math.round(10 * d), Math.round(10 * d), Math.round(10 * d), Math.round(10 * d));
+        ImageView back = icon(R.drawable.ic_back, true);
+        back.setOnClickListener(v -> finish());
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.TOP | Gravity.START);
+        bp.setMargins(dp(12), dp(34), 0, 0);
         root.addView(back, bp);
-
-        // ikon: layar penuh (isi) <-> pas
-        fsBtn = btn(R.drawable.ic_fullscreen_exit, v -> toggleFill());
-        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(Math.round(44 * d), Math.round(44 * d), Gravity.TOP | Gravity.END);
-        fp.setMargins(0, Math.round(36 * d), Math.round(12 * d), 0);
-        fsBtn.setPadding(Math.round(10 * d), Math.round(10 * d), Math.round(10 * d), Math.round(10 * d));
+        fsBtn = icon(R.drawable.ic_fullscreen_exit, true);   // layar penuh <-> pas
+        fsBtn.setOnClickListener(v -> toggleFill());
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.TOP | Gravity.END);
+        fp.setMargins(0, dp(34), dp(12), 0);
         root.addView(fsBtn, fp);
 
+        hud = new TextView(this);
+        hud.setTextColor(0xFFFFFFFF); hud.setTextSize(16); hud.setAlpha(0f);
+        hud.setPadding(dp(18), dp(10), dp(18), dp(10));
+        hud.setBackground(Net.pane(20, d));
+        root.addView(hud, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        ind = icon(R.drawable.ic_play, true);   // penanda play/pause (hilang sendiri)
+        ind.setAlpha(0f);
+        root.addView(ind, new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER));
         pb = new ProgressBar(this);
         pb.getIndeterminateDrawable().setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
-        root.addView(pb, new FrameLayout.LayoutParams(Math.round(56 * d), Math.round(56 * d), Gravity.CENTER));
+        root.addView(pb, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER));
 
-        final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onDown(MotionEvent e) { return true; }
-            @Override public boolean onSingleTapUp(MotionEvent e) { ExoPlayer p = pl[cur]; p.setPlayWhenReady(!p.getPlayWhenReady()); return true; }
-            @Override public boolean onFling(MotionEvent a, MotionEvent c, float vx, float vy) {
-                if (a == null) return false;
-                if (Math.abs(vx) > Math.abs(vy)) { if (vx > 1200) finish(); return true; }   // geser kanan = kembali
-                if (vy < -700) go(idx + 1); else if (vy > 700) go(idx - 1);
-                return true;
-            }
-        });
-        pv.setOnTouchListener((v, e) -> { gd.onTouchEvent(e); return true; });
+        setupTouch();
         setContentView(root);
+        h.postDelayed(tick, 250);
         loadMore();
     }
 
-    private ImageView btn(int res, View.OnClickListener l) {
-        ImageView i = new ImageView(this);
-        i.setImageResource(res);
-        i.setBackground(Net.pane(30, d));
-        int p = Math.round(14 * d);
-        i.setPadding(p, p, p, p);
-        i.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(54 * d), Math.round(54 * d));
-        lp.bottomMargin = Math.round(14 * d);
-        i.setLayoutParams(lp);
-        return i;
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            ExoPlayer p = pl[cur];
+            long du = p.getDuration() == androidx.media3.common.C.TIME_UNSET ? 0 : p.getDuration();
+            pg[cur].bar.set(p.getCurrentPosition(), p.getBufferedPosition(), du);
+            h.postDelayed(this, 250);
+        }
+    };
+
+    private void updSpinner() {
+        ExoPlayer p = pl[cur];
+        boolean wait = idx >= 0 && (p.getMediaItemCount() == 0 || p.getPlaybackState() == Player.STATE_BUFFERING);
+        pb.setVisibility(wait || (idx < 0 && loading) ? View.VISIBLE : View.GONE);
     }
 
     private void toggleFill() {
         fill = !fill;
-        pv.setResizeMode(fill ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        for (Page p : pg) p.pv.setResizeMode(fill ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);
         fsBtn.setImageResource(fill ? R.drawable.ic_fullscreen_exit : R.drawable.ic_fullscreen);
     }
 
-    /** Sumber: beranda akun Google (personal) bila login, kalau tidak pencarian "shorts". */
-    private void loadMore() {
-        if (loadingMore) return;
-        loadingMore = true;
-        final String tk = token;
-        new Thread(() -> {
-            try {
-                final List<Video> add = new ArrayList<>();
-                String next = tk, ep = endpoint;
-                for (int round = 0; round < 4 && add.size() < 6; round++) {
-                    Auth.Page p;
-                    if (next != null) p = Auth.page(this, ep, new JSONObject().put("continuation", next));
-                    else if (Auth.loggedIn(this) && round == 0) { ep = "browse"; p = Auth.browse(this, "FEwhat_to_watch"); }
-                    else { ep = "search"; p = Auth.page(this, "search", new JSONObject().put("query", "shorts")); }
-                    for (Video v : p.items) if (isShort(v) || (ep.equals("search") && p.items.size() > 0 && v.dur.length() > 0 && v.dur.startsWith("0:"))) add.add(v);
-                    next = p.next;
-                    if (next == null && add.isEmpty()) { ep = "search"; }
-                }
-                final String nt = next, nep = ep;
-                runOnUiThread(() -> {
-                    for (Video v : add) { boolean dup = false; for (Video x : list) if (x.id.equals(v.id)) { dup = true; break; } if (!dup) list.add(v); }
-                    token = nt; endpoint = nep; loadingMore = false;
-                    if (idx < 0 && !list.isEmpty()) go(0);
-                    else if (idx >= 0 && prepIdx < 0) prefetchNext();
-                });
-            } catch (Throwable e) {
-                runOnUiThread(() -> { loadingMore = false; pb.setVisibility(View.GONE); Toast.makeText(this, "Failed to load Shorts: " + e, Toast.LENGTH_LONG).show(); });
+    private void hud(String t) {
+        hud.setText(t);
+        hud.animate().cancel();
+        hud.setAlpha(1f);
+        hud.animate().alpha(0f).setStartDelay(450).setDuration(250).start();
+    }
+
+    private void showInd(boolean playing) {
+        ind.setImageResource(playing ? R.drawable.ic_play : R.drawable.ic_pause);
+        ind.animate().cancel();
+        ind.setAlpha(1f);
+        ind.animate().alpha(0f).setStartDelay(500).setDuration(250).start();
+    }
+
+    // ---------------- sentuhan: seret mengikuti jari, ketuk, dobel-tap, tahan 2x ----------------
+    private void setupTouch() {
+        final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { return true; }
+            @Override public boolean onSingleTapUp(MotionEvent e) {
+                ExoPlayer p = pl[cur];
+                p.setPlayWhenReady(!p.getPlayWhenReady());
+                showInd(p.getPlayWhenReady());
+                return true;
             }
-        }).start();
-    }
-
-    private void go(int i) {
-        if (i < 0) return;
-        if (i >= list.size()) { if (token != null) loadMore(); return; }
-        idx = i;
-        final int my = ++seq;
-        final Video v = list.get(i);
-        title.setText(v.title); chan.setText(v.channel);
-        if (prepIdx == i) {   // sudah disiapkan: tukar pemutar, langsung main
-            ExoPlayer old = pl[cur];
-            old.setPlayWhenReady(false); old.stop(); old.clearMediaItems();
-            cur = 1 - cur; prepIdx = -1;
-            pv.setPlayer(pl[cur]);
-            pl[cur].setPlayWhenReady(true);
-            pb.setVisibility(View.GONE);
-            prefetchNext();
-        } else {
-            prepIdx = -1;
-            pl[cur].stop(); pl[cur].clearMediaItems();
-            pb.setVisibility(View.VISIBLE);
-            new Thread(() -> {
-                try {
-                    final StreamInfo si = Streams.info(v.url());
-                    runOnUiThread(() -> {
-                        if (my != seq) return;
-                        chan.setText(si.getUploaderName());
-                        pl[cur].setMediaSource(Streams.build(si, 1300));
-                        pl[cur].prepare(); pl[cur].setPlayWhenReady(true);
-                        pb.setVisibility(View.GONE);
-                        prefetchNext();
-                    });
-                } catch (Throwable e) {
-                    runOnUiThread(() -> { if (my == seq) { pb.setVisibility(View.GONE); title.setText("Playback failed: " + e); } });
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                consumed = true;
+                boolean right = e.getX() > root.getWidth() / 2f;
+                ExoPlayer p = pl[cur];
+                long np = p.getCurrentPosition() + (right ? 10000 : -10000);
+                long du = p.getDuration();
+                p.seekTo(Math.max(0, du > 0 ? Math.min(np, du) : np));
+                hud(right ? "10 sec ⏩" : "⏪ 10 sec");
+                return true;
+            }
+            @Override public void onLongPress(MotionEvent e) {
+                hold = true;
+                pl[cur].setPlaybackParameters(new PlaybackParameters(2f));
+                hud("⏩ 2x");
+            }
+        });
+        root.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                downX = e.getRawX(); downY = e.getRawY(); lastY = downY; lastT = e.getEventTime(); vy = 0; dragging = false; hold = false; consumed = false;
+            }
+            float dy = e.getRawY() - downY, dx = e.getRawX() - downX;
+            if (a == MotionEvent.ACTION_MOVE) {
+                long now = e.getEventTime();
+                if (now > lastT) vy = 0.7f * vy + 0.3f * ((e.getRawY() - lastY) / (now - lastT) * 1000f);
+                lastY = e.getRawY(); lastT = now;
+                if (!dragging && !hold && Math.abs(dy) > dp(10) && Math.abs(dy) > Math.abs(dx)) {
+                    dragging = true;
+                    MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL);
+                    gd.onTouchEvent(c); c.recycle();
+                    startDrag(dy);
                 }
-            }).start();
-        }
-        if (i >= list.size() - 3 && token != null) loadMore();
+                if (dragging) { updateDrag(dy); return true; }
+            }
+            if (dragging && (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)) { endDrag(dy); return true; }
+            if (a == MotionEvent.ACTION_UP && !hold && Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                leave(dx > 0 ? 0 : 2);   // geser kanan = Home, geser kiri = Subscriptions
+                return true;
+            }
+            gd.onTouchEvent(e);
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                if (hold) { hold = false; pl[cur].setPlaybackParameters(new PlaybackParameters(1f)); }
+            }
+            return true;
+        });
     }
 
-    /** Siapkan (buffer) short berikutnya di pemutar cadangan supaya geser langsung main. */
-    private void prefetchNext() {
-        final int ni = idx + 1;
-        if (ni >= list.size()) return;
-        final int my = seq;
-        final Video v = list.get(ni);
+    private void leave(int tab) {
+        setResult(RESULT_OK, new Intent().putExtra("tab", tab));
+        finish();
+        overridePendingTransition(0, 0);
+    }
+
+    private void startDrag(float dy) {
+        int dir = dy < 0 ? 1 : -1;
+        int t = idx + dir;
+        dragTarget = (t >= 0 && t < list.size()) ? t : -1;
+        if (dragTarget >= 0) {
+            int o = 1 - cur;
+            if (pg[o].bound != dragTarget) { bindPage(o, dragTarget); prepare(o, dragTarget); }
+        }
+    }
+
+    private void updateDrag(float dy) {
+        int H = root.getHeight(), o = 1 - cur;
+        if (dragTarget < 0) { pg[cur].root.setTranslationY(dy * 0.25f); return; }
+        pg[cur].root.setTranslationY(dy);
+        pg[o].root.setTranslationY(dy < 0 ? H + dy : -H + dy);
+    }
+
+    private void endDrag(float dy) {
+        dragging = false;
+        final int H = root.getHeight(), o = 1 - cur, target = dragTarget;
+        boolean commit = target >= 0 && (Math.abs(dy) > H * 0.2f || (dy < 0 && vy < -900) || (dy > 0 && vy > 900));
+        DecelerateInterpolator ip = new DecelerateInterpolator();
+        if (dragTarget < 0) { pg[cur].root.animate().translationY(0).setDuration(160).setInterpolator(ip).start(); return; }
+        if (commit) {
+            pg[cur].root.animate().translationY(dy < 0 ? -H : H).setDuration(190).setInterpolator(ip).start();
+            pg[o].root.animate().translationY(0).setDuration(190).setInterpolator(ip).withEndAction(() -> finishSwap(target)).start();
+        } else {
+            pg[cur].root.animate().translationY(0).setDuration(170).setInterpolator(ip).start();
+            pg[o].root.animate().translationY(dy < 0 ? H : -H).setDuration(170).setInterpolator(ip)
+                    .withEndAction(() -> { if (pg[o].bound != idx + 1) preloadNext(); }).start();
+        }
+    }
+
+    private void finishSwap(int target) {
+        int old = cur;
+        pl[old].setPlayWhenReady(false); pl[old].stop(); pl[old].clearMediaItems();
+        pg[old].bound = -1;
+        pg[old].root.setTranslationY(root.getHeight() + 50);
+        cur = 1 - old; idx = target;
+        pl[cur].setPlaybackParameters(new PlaybackParameters(1f));
+        pl[cur].setPlayWhenReady(true);
+        Store.addSeen(this, list.get(idx).id);
+        updSpinner();
+        preloadNext();
+        if (idx >= list.size() - 4) loadMore();
+    }
+
+    // ---------------- halaman & pemutar ----------------
+    private void bindPage(int pi, int i) {
+        Video v = list.get(i);
+        Page p = pg[pi];
+        p.bound = i;
+        p.title.setText(v.title); p.chan.setText(v.channel);
+        p.avatar.setImageDrawable(null);
+        pl[pi].setPlayWhenReady(false); pl[pi].stop(); pl[pi].clearMediaItems();
+        p.thumb.animate().cancel(); p.thumb.setAlpha(1f);
+        Glide.with(this).load(v.thumb).centerCrop().into(p.thumb);
+    }
+
+    private void prepare(final int pi, final int i) {
+        final Video v = list.get(i);
         new Thread(() -> {
             try {
                 final StreamInfo si = Streams.info(v.url());
                 runOnUiThread(() -> {
-                    if (my != seq) return;
-                    ExoPlayer spare = pl[1 - cur];
-                    spare.setMediaSource(Streams.build(si, 1300));
-                    spare.setPlayWhenReady(false); spare.prepare();
-                    prepIdx = ni;
+                    if (pg[pi].bound != i) return;
+                    pg[pi].chan.setText(si.getUploaderName());
+                    String av = Streams.avatar(si);
+                    if (av != null) Glide.with(this).load(av).transform(new CircleCrop()).into(pg[pi].avatar);
+                    pl[pi].setMediaSource(Streams.build(si, 360));   // stream gabungan: langsung main
+                    pl[pi].prepare();
+                    pl[pi].setPlayWhenReady(pi == cur && !dragging);
+                    updSpinner();
                 });
-            } catch (Throwable ignored) { }
+            } catch (Throwable e) {
+                runOnUiThread(() -> { if (pg[pi].bound == i) { pg[pi].title.setText("Playback failed: " + e.getMessage()); pb.setVisibility(View.GONE); } });
+            }
         }).start();
+    }
+
+    private void preloadNext() {
+        int o = 1 - cur, ni = idx + 1;
+        pg[o].root.setTranslationY(root.getHeight() + 50);
+        if (ni >= list.size()) { pg[o].bound = -1; return; }
+        bindPage(o, ni);
+        prepare(o, ni);
+    }
+
+    // ---------------- sumber video: akun Google ----------------
+    private String topicQuery() {
+        List<Video> hist = Store.list(this, "history");
+        if (hist.isEmpty()) return "shorts";
+        String t = hist.get(new Random().nextInt(Math.min(10, hist.size()))).title;
+        String[] w = t.split("\\s+");
+        return (w.length > 1 ? w[0] + " " + w[1] : t) + " shorts";
+    }
+
+    private Auth.Page nextSourcePage() throws Exception {
+        boolean in = Auth.loggedIn(this);
+        if (tok == null || srcPages >= 3) {
+            if (srcPages >= 3) src++;
+            srcPages = 0; tok = null;
+            if (!in && src < 2) src = 2;
+            if (src > 3) src = in ? 0 : 2;
+            if (src == 0) { srcEp = "browse"; return track(Auth.browse(this, "FEwhat_to_watch")); }
+            if (src == 1) { srcEp = "browse"; return track(Auth.browse(this, "FEsubscriptions")); }
+            srcEp = "search";
+            return track(Auth.page(this, "search", new JSONObject().put("query", src == 2 ? topicQuery() : "shorts")));
+        }
+        return track(Auth.page(this, srcEp, new JSONObject().put("continuation", tok)));
+    }
+
+    private Auth.Page track(Auth.Page p) {
+        tok = p.next; srcPages++;
+        if (tok == null) srcPages = 3;   // sumber habis: berikutnya pindah sumber
+        return p;
+    }
+
+    private void loadMore() {
+        if (loading) return;
+        loading = true;
+        updSpinner();
+        new Thread(() -> {
+            try {
+                final List<Video> add = new ArrayList<>();
+                Set<String> seen = Store.seen(this);
+                for (int round = 0; round < 8 && add.size() < 8; round++) {
+                    Auth.Page p = nextSourcePage();
+                    for (Video v : p.items) if (isShort(v) && !seen.contains(v.id)) add.add(v);
+                }
+                runOnUiThread(() -> {
+                    Set<String> have = new HashSet<>();
+                    for (Video v : list) have.add(v.id);
+                    for (Video v : add) if (have.add(v.id)) list.add(v);
+                    loading = false;
+                    if (idx < 0 && !list.isEmpty()) startFirst();
+                    else if (pg[1 - cur].bound < 0) preloadNext();
+                    updSpinner();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> { loading = false; updSpinner(); Toast.makeText(this, "Failed to load Shorts: " + e, Toast.LENGTH_LONG).show(); });
+            }
+        }).start();
+    }
+
+    private void startFirst() {
+        idx = 0;
+        bindPage(cur, 0);
+        pg[cur].root.setTranslationY(0);
+        prepare(cur, 0);
+        Store.addSeen(this, list.get(0).id);
+        preloadNext();
     }
 
     private void like() {
@@ -231,5 +447,10 @@ public class ShortsActivity extends Activity {
     }
 
     @Override protected void onPause() { super.onPause(); pl[cur].pause(); }
-    @Override protected void onDestroy() { pv.setPlayer(null); pl[0].release(); pl[1].release(); super.onDestroy(); }
+
+    @Override protected void onDestroy() {
+        h.removeCallbacksAndMessages(null);
+        for (int i = 0; i < 2; i++) { pg[i].pv.setPlayer(null); pl[i].release(); }
+        super.onDestroy();
+    }
 }

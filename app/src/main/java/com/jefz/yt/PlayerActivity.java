@@ -66,7 +66,23 @@ public class PlayerActivity extends Activity {
     private float downRawX, downRawY, dragBase, lastY, vy;
     private long lastT;
 
+    private int retry;
     private final Player.Listener ended = new Player.Listener() {
+        @Override public void onPlayerError(androidx.media3.common.PlaybackException e) {
+            if (info == null || PlayerHolder.url.isEmpty() || retry >= 2) { title.setText("Playback error: " + e.getMessage()); return; }
+            retry++;
+            final long pos = player.getCurrentPosition();
+            final String u = PlayerHolder.url;
+            Streams.invalidate(u);
+            ctl.setLoading(true);
+            new Thread(() -> {
+                try {
+                    final StreamInfo si = Streams.info(u);
+                    runOnUiThread(() -> { info = si; PlayerHolder.info = si; play(pos); });
+                } catch (Throwable t) { runOnUiThread(() -> { ctl.setLoading(false); title.setText("Playback failed: " + t); }); }
+            }).start();
+        }
+
         @Override public void onPlaybackStateChanged(int st) {
             if (st != Player.STATE_ENDED) return;
             List<Video> q = PlayerHolder.queue;
@@ -129,6 +145,8 @@ public class PlayerActivity extends Activity {
             public void fullscreen() { setFs(!fs); }
             public void quality() { pickQuality(); }
             public void speed() { pickSpeed(); }
+            public void next() { nextVideo(); }
+            public void prev() { prevVideo(); }
         });
         box.addView(ctl, new FrameLayout.LayoutParams(-1, -1));
         hud = new TextView(this);
@@ -331,8 +349,9 @@ public class PlayerActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) setFs(true);
         handle(getIntent());
+        final int fromY = getIntent().getIntExtra("fromY", -1);
         if (b == null) stack.post(() -> {
-            stack.setTranslationY(stack.getHeight());
+            stack.setTranslationY(fromY >= 0 ? fromY : stack.getHeight());
             stack.animate().translationY(0).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         });
     }
@@ -540,7 +559,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void bind(StreamInfo si, boolean start) {
-        info = si;
+        info = si; retry = 0;
         liked = false; disliked = false; subscribed = false; updRate(); setSubStyle();
         title.setText(si.getName());
         chName.setText(si.getUploaderName());
@@ -635,6 +654,19 @@ public class PlayerActivity extends Activity {
         if (PlayerHolder.url.isEmpty()) return;
         startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, PlayerHolder.title + "\n" + PlayerHolder.url), "Share"));
+    }
+
+    private void nextVideo() {
+        List<Video> q = PlayerHolder.queue;
+        if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); }
+        else if (!related.isEmpty()) { PlayerHolder.queue = null; PlayerHolder.queueTitle = null; open(related.get(0).url()); }
+        else hud("No next video");
+    }
+
+    private void prevVideo() {
+        List<Video> q = PlayerHolder.queue;
+        if (player.getCurrentPosition() > 3000 || q == null || PlayerHolder.qIndex <= 0) { player.seekTo(0); return; }
+        PlayerHolder.qIndex--; open(q.get(PlayerHolder.qIndex).url());
     }
 
     private void startMix() {

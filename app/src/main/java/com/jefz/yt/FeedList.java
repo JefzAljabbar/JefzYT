@@ -7,6 +7,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
 
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
 import org.json.JSONObject;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ServiceList;
@@ -23,6 +25,8 @@ final class FeedList {
 
     final Activity a;
     final ListView lv;
+    final SwipeRefreshLayout sr;
+    private int emptyChain;
     final List<Video> items = new ArrayList<>();
     final List<Video> shown = new ArrayList<>();
     String q = "", typ = "", queueTitle;
@@ -62,6 +66,11 @@ final class FeedList {
                 if (token != null && !loading && total > 0 && first + vis >= total - 3) fetch(false);
             }
         });
+        sr = new SwipeRefreshLayout(a);
+        sr.setColorSchemeColors(0xFFFFFFFF);
+        sr.setProgressBackgroundColorSchemeColor(0xCC1C1C1C);
+        sr.addView(lv, new ViewGroup.LayoutParams(-1, -1));
+        sr.setOnRefreshListener(this::reload);
         pb = new ProgressBar(a);
         pb.getIndeterminateDrawable().setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
         pb.setVisibility(View.GONE);
@@ -95,7 +104,7 @@ final class FeedList {
         ad.notifyDataSetChanged();
     }
 
-    void reload() { if (loader != null) load(loader); }
+    void reload() { if (loader != null) load(loader, cacheKey); }
 
     private void fetch(final boolean first) {
         loading = true;
@@ -109,19 +118,22 @@ final class FeedList {
                     if (first) { items.clear(); if (cacheKey != null) Cache.put(a, cacheKey, p); }
                     Set<String> have = new HashSet<>();
                     for (Video v : items) have.add(v.id);
+                    int added = 0;
                     for (Video v : p.items) {
                         if (skipShorts && v.type.equals("s")) continue;
-                        if (have.add(v.id)) items.add(v);
+                        if (have.add(v.id)) { items.add(v); added++; }
                     }
                     token = p.next; loading = false; pb.setVisibility(View.GONE);
                     applyFilter();
                     if (onPage != null) onPage.got(p, first);
+                    sr.setRefreshing(false);
                     if (onDone != null) onDone.run();
+                    if (added == 0 && token != null && emptyChain++ < 5) fetch(false); else emptyChain = 0;   // halaman kosong: lanjut otomatis
                 });
             } catch (Throwable e) {
                 a.runOnUiThread(() -> {
                     if (g != gen) return;
-                    loading = false; token = null; pb.setVisibility(View.GONE);
+                    loading = false; if (items.isEmpty()) token = null; pb.setVisibility(View.GONE); sr.setRefreshing(false);
                     if (onDone != null) onDone.run();
                     if (first && items.isEmpty()) Toast.makeText(a, "Failed to load: " + e, Toast.LENGTH_LONG).show();
                 });
