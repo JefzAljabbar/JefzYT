@@ -74,6 +74,19 @@ public final class Cards {
         }
     }
 
+    /** Lencana kecil di pojok kanan bawah thumbnail (durasi / Mix). */
+    static void badge(Activity a, FrameLayout tf, String text, float d) {
+        TextView b = new TextView(a);
+        b.setText(text); b.setTextColor(0xFFFFFFFF); b.setTextSize(11);
+        b.setPadding(Math.round(5 * d), Math.round(1 * d), Math.round(5 * d), Math.round(1 * d));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xCC000000); g.setCornerRadius(5 * d);
+        b.setBackground(g);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        bp.setMargins(0, 0, Math.round(6 * d), Math.round(6 * d));
+        tf.addView(b, bp);
+    }
+
     public static View card(Activity a, Video it, float d) {
         FrameLayout f = new FrameLayout(a);
         f.setBackgroundColor(0x22121212);

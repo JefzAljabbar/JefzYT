@@ -34,6 +34,7 @@ public class SearchActivity extends Activity {
     private ListView sl;
     private FeedList fl;
     private EditText q;
+    private TextView note;
     private final Handler h = new Handler(Looper.getMainLooper());
     private Runnable pending;
     private float d;
@@ -68,6 +69,11 @@ public class SearchActivity extends Activity {
         clear.setOnClickListener(v -> { q.setText(""); showSuggest(); });
         bar.addView(clear, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        note = new TextView(this);   // info status riwayat akun Google
+        note.setTextColor(JTheme.sub()); note.setTextSize(12);
+        note.setPadding(p, p / 2, p, 0);
+        note.setVisibility(View.GONE);
+        root.addView(note, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout body = new FrameLayout(this);
         sl = new ListView(this);
@@ -129,12 +135,18 @@ public class SearchActivity extends Activity {
         applySuggest(new ArrayList<String>(), local, new ArrayList<String>(), s.isEmpty());
         if (pending != null) h.removeCallbacks(pending);
         final boolean in = Auth.loggedIn(this);
-        if (s.isEmpty() && !in) return;
+        note.setVisibility(s.isEmpty() && !in ? View.VISIBLE : View.GONE);
+        if (s.isEmpty() && !in) { note.setText("Login untuk menampilkan riwayat pencarian akun Google"); return; }
         pending = () -> new Thread(() -> {
             final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
-            if (in) {   // riwayat & saran dari akun Google (YouTube)
-                try { collect(new JSONObject(Auth.raw(this, "search/get_search_suggestions", new JSONObject().put("input", s), false)), acct); }
-                catch (Throwable ignored) { }
+            final StringBuilder err = new StringBuilder();
+            if (in) {   // riwayat & saran dari akun Google: endpoint kotak cari youtube.com, lalu InnerTube sebagai cadangan
+                try { acct.addAll(Auth.accountSuggest(this, s)); }
+                catch (Throwable e) { err.append(e.getMessage()); }
+                if (acct.isEmpty()) {
+                    try { collect(new JSONObject(Auth.raw(this, "search/get_search_suggestions", new JSONObject().put("input", s), false)), acct); }
+                    catch (Throwable e) { if (err.length() == 0) err.append(e.getMessage()); }
+                }
             }
             if (!s.isEmpty()) {   // saran umum Google
                 try {
@@ -149,6 +161,8 @@ public class SearchActivity extends Activity {
             runOnUiThread(() -> {
                 if (!q.getText().toString().trim().equals(s)) return;
                 applySuggest(acct, local, pub, s.isEmpty());
+                if (s.isEmpty() && in && acct.isEmpty()) { note.setText("Riwayat pencarian akun Google tidak tersedia" + (err.length() > 0 ? " (" + err + ")" : "")); note.setVisibility(View.VISIBLE); }
+                else note.setVisibility(View.GONE);
             });
         }).start();
         h.postDelayed(pending, s.isEmpty() ? 0 : 120);

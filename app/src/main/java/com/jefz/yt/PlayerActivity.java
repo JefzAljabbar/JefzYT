@@ -64,7 +64,9 @@ public class PlayerActivity extends Activity {
     private final Blur.Src pageSrc = new Blur.Src();
     private final List<View> glassViews = new ArrayList<>();
     private final Runnable pageTick = new Runnable() { @Override public void run() { schedulePage(); h.postDelayed(this, 700); } };
-    private int fromY = -1;
+    private int fromY = -1, miniRetry;
+    private float zoomAcc = 1f;
+    private boolean gDone;
     private FrameLayout queuePane;
     private ImageView qBg;
     private View qBar;
@@ -423,16 +425,28 @@ public class PlayerActivity extends Activity {
     // ================= gestur =================
     private void setupGestures() {
         final ScaleGestureDetector sgd = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScale(ScaleGestureDetector s) { if (!AppPrefs.on(PlayerActivity.this, "pinch_zoom")) return false; scaling = true; return true; }
-            @Override public void onScaleEnd(ScaleGestureDetector s) {
-                if (!AppPrefs.on(PlayerActivity.this, "pinch_zoom")) return;
-                float f = s.getScaleFactor();
-                if (f > 1.05f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM); hud("Fill screen"); }
-                else if (f < 0.95f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT); hud("Fit screen"); }
+            @Override public boolean onScaleBegin(ScaleGestureDetector s) {
+                if (!AppPrefs.on(PlayerActivity.this, "pinch_zoom")) return false;
+                zoomAcc = 1f; scaling = true; pv.animate().cancel();
+                pv.setPivotX(pv.getWidth() / 2f); pv.setPivotY(pv.getHeight() / 2f);
+                return true;
+            }
+            @Override public boolean onScale(ScaleGestureDetector s) {   // video ikut membesar/mengecil mengikuti jari
+                zoomAcc = Math.max(0.6f, Math.min(3f, zoomAcc * s.getScaleFactor()));
+                pv.setScaleX(zoomAcc); pv.setScaleY(zoomAcc);
+                return true;
+            }
+            @Override public void onScaleEnd(ScaleGestureDetector s) {   // lepas: menempel ke "isi layar" atau "asli", seperti YouTube
+                boolean zoomed = pv.getResizeMode() == AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
+                float f = fillFactor(), from = zoomAcc;
+                if (zoomAcc > 1.1f && !zoomed) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM); from = zoomAcc / f; hud("Zoom to fill"); }
+                else if (zoomAcc < 0.92f && zoomed) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT); from = zoomAcc * f; hud("Original"); }
+                pv.setScaleX(from); pv.setScaleY(from);
+                pv.animate().scaleX(1f).scaleY(1f).setDuration(180).start();
             }
         });
         final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onDown(MotionEvent e) { totalDy = 0; volAcc = -1; return true; }
+            @Override public boolean onDown(MotionEvent e) { totalDy = 0; volAcc = -1; gDone = false; return true; }
             @Override public boolean onSingleTapUp(MotionEvent e) { ctl.toggle(); return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
                 if (!AppPrefs.on(PlayerActivity.this, "double_tap")) return false;
@@ -452,11 +466,15 @@ public class PlayerActivity extends Activity {
                 hud("⏩ 2x");
             }
             @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
-                if (e1 == null || longPress || scaling || dragging || Math.abs(dy) < Math.abs(dx)) return false;
+                if (e1 == null || longPress || scaling || dragging || gDone || Math.abs(dy) < Math.abs(dx)) return false;
                 totalDy += dy;
                 if (fs) {
-                    if (e1.getX() < box.getWidth() / 2f) brightness(dy / box.getHeight()); else volume(dy / box.getHeight());
-                } else if (totalDy > dp(80)) { setFs(true); totalDy = -1e9f; }   // swipe up = fullscreen
+                    float rx = e1.getX() / Math.max(1f, box.getWidth());
+                    if (rx > 0.3f && rx < 0.7f) {   // tengah: tarik ke bawah = kembali ke potret
+                        if (totalDy < -dp(80)) { gDone = true; setFs(false); }
+                    } else if (rx <= 0.3f) brightness(dy / box.getHeight());
+                    else volume(dy / box.getHeight());
+                } else if (totalDy > dp(80)) { gDone = true; setFs(true); }   // swipe up = fullscreen
                 return true;
             }
         });
@@ -477,7 +495,7 @@ public class PlayerActivity extends Activity {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             downRawX = e.getRawX(); downRawY = e.getRawY(); lastY = downRawY; lastT = e.getEventTime(); vy = 0; dragging = false;
-            dragOk = !fs && !inPip && !scaling && canStartDrag(e.getRawX(), e.getRawY());
+            dragOk = !fs && !inPip && !scaling && portraitReady() && canStartDrag(e.getRawX(), e.getRawY());
         }
         if (dragOk && e.getPointerCount() == 1) {
             if (a == MotionEvent.ACTION_MOVE) {
@@ -524,11 +542,16 @@ public class PlayerActivity extends Activity {
         float lx = box.getLeft() + col.getLeft(), ly = box.getTop() + col.getTop();
         android.graphics.Point real = new android.graphics.Point();
         getWindowManager().getDefaultDisplay().getRealSize(real);
-        int navInset = Math.max(0, real.y - getResources().getDisplayMetrics().heightPixels);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int realH = Math.max(real.x, real.y);   // tinggi layar saat potret (aman walau baru keluar dari landscape)
+        int navInset = PlayerHolder.miniNavInset >= 0 ? PlayerHolder.miniNavInset : Math.max(0, realH - Math.max(dm.widthPixels, dm.heightPixels));
         float mx = PlayerHolder.miniX > 0 ? PlayerHolder.miniX : dp(14);
-        float my = fromY >= 0 ? fromY : (PlayerHolder.miniY > 0 ? PlayerHolder.miniY : real.y - (dp(58) + navInset + dp(6)) - dp(66) + dp(6));
+        // posisi mini dihitung dari dasar layar potret (bukan Y yang bisa basi dari layout landscape)
+        float autoY = realH - (dp(58) + navInset + dp(6)) - dp(66) + (PlayerHolder.miniNavShown ? 0 : dp(58)) + dp(6);
+        float my = fromY >= 0 ? fromY : autoY;
         float mw = PlayerHolder.miniW > 0 ? PlayerHolder.miniW : dp(96);
-        sMini = mw / Math.max(1f, box.getWidth());
+        float bw = portraitReady() ? box.getWidth() : Math.min(dm.widthPixels, dm.heightPixels);
+        sMini = mw / Math.max(1f, bw);
         tx1 = mx - o[0] - sMini * lx;
         ty1 = my - o[1] - sMini * ly;
         dragDen = Math.max(1f, my - (o[1] + ly));
@@ -612,9 +635,24 @@ public class PlayerActivity extends Activity {
         hud("🔊 " + Math.round(volAcc * 100) + "%");
     }
 
+    /** Layout sudah benar-benar kembali ke potret (setelah keluar dari layar penuh). */
+    private boolean portraitReady() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        return !fs && box.getWidth() >= Math.min(dm.widthPixels, dm.heightPixels) - 2 && box.getHeight() == playerH;
+    }
+
+    private float fillFactor() {
+        androidx.media3.common.VideoSize vs = player.getVideoSize();
+        if (vs.width <= 0 || vs.height <= 0 || box.getWidth() == 0 || box.getHeight() == 0) return 1f;
+        float sx = box.getWidth() / (float) vs.width, sy = box.getHeight() / (float) vs.height;
+        return Math.max(sx, sy) / Math.min(sx, sy);
+    }
+
     private void minimizeNow() {
         if (fs) { setFs(false); return; }
         if (!AppPrefs.on(this, "mini_player")) { player.pause(); finishQuiet(); return; }
+        if (!portraitReady() && miniRetry < 10) { miniRetry++; h.postDelayed(this::minimizeNow, 120); return; }
+        miniRetry = 0;
         computeGeo();
         animateP(0f, 1f, 220, this::finishQuiet);
     }

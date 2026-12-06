@@ -141,6 +141,7 @@ public final class Auth {
                     if (!pub.isEmpty()) meta += (meta.isEmpty() ? "" : " • ") + pub;
                     String t = lastUrl(v.optJSONObject("thumbnail"));
                     String d = txt(v.optJSONObject("lengthText"));
+                    if (d.isEmpty()) d = durIn(v.opt("thumbnailOverlays"));
                     out.add(new Video(id, txt(v.optJSONObject("title")), ch, t.isEmpty() ? ytimg(id) : t, meta, d));
                 }
                 return;
@@ -209,7 +210,7 @@ public final class Auth {
                         Object u = p(lv, "contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel", "image", "sources", "#0", "url");
                         th = u != null ? u.toString() : (id.startsWith("RD") && id.length() == 13 ? ytimg(id.substring(2)) : "");
                     }
-                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(), th, mt.toString(), isP ? watchVid(lv) : "", isP ? "p" : "v"));
+                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(), th, mt.toString(), isP ? watchVid(lv) : durIn(lv.opt("contentImage")), isP ? "p" : "v"));
                 }
                 return;
             }
@@ -231,6 +232,55 @@ public final class Auth {
             JSONArray a = (JSONArray) o;
             for (int i = 0; i < a.length(); i++) walk(a.opt(i), out, seen, st);
         }
+    }
+
+    private static final java.util.regex.Pattern DUR = java.util.regex.Pattern.compile("^\\d{1,2}(:\\d{2}){1,2}$");
+
+    /** Cari teks durasi (mis. 12:34) di dalam JSON overlay thumbnail. */
+    private static String durIn(Object o) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) {
+                String key = k.next();
+                Object v = j.opt(key);
+                if (v instanceof String && (key.equals("text") || key.equals("simpleText")) && DUR.matcher(((String) v).trim()).matches()) return ((String) v).trim();
+                String r = durIn(v);
+                if (!r.isEmpty()) return r;
+            }
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) { String r = durIn(a.opt(i)); if (!r.isEmpty()) return r; }
+        }
+        return "";
+    }
+
+    /** Saran/riwayat pencarian personal dari akun Google (endpoint yang dipakai kotak cari youtube.com). */
+    public static List<String> accountSuggest(Context c, String q) throws Exception {
+        String ck = cookie(c);
+        Request r = new Request.Builder()
+                .url("https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q="
+                        + java.net.URLEncoder.encode(q, "UTF-8"))
+                .header("User-Agent", Net.UA).header("Origin", "https://www.youtube.com").header("Referer", "https://www.youtube.com/")
+                .header("Cookie", ck).header("Authorization", sapisidHash(ck))
+                .header("X-Origin", "https://www.youtube.com").header("X-Goog-AuthUser", "0").build();
+        String body;
+        try (Response res = Net.CLIENT.newCall(r).execute()) {
+            if (!res.isSuccessful()) throw new IOException("HTTP " + res.code());
+            body = res.body().string();
+        }
+        int a = body.indexOf('['), b = body.lastIndexOf(']');
+        if (a < 0 || b <= a) throw new IOException("format tak dikenal");
+        JSONArray top = new JSONArray(body.substring(a, b + 1));
+        JSONArray items = top.optJSONArray(1);
+        List<String> out = new ArrayList<>();
+        if (items != null) for (int i = 0; i < items.length(); i++) {
+            Object x = items.opt(i);
+            String t = x instanceof JSONArray ? ((JSONArray) x).optString(0) : String.valueOf(x);
+            t = t.replaceAll("<[^>]+>", "").trim();
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out;
     }
 
     /** videoId awal dari watchEndpoint di dalam objek (untuk Mix/playlist). */

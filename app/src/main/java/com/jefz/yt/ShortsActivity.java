@@ -47,7 +47,7 @@ public class ShortsActivity extends Activity {
     private final StreamInfo[] infos = new StreamInfo[2];
     private ProgressBar pb;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private boolean fill = true, loading, dragging, hold, consumed;
+    private boolean fill = true, loading, dragging, hold, consumed, hDrag;
     private int dragTarget = -1, src = 0, srcPages = 0;
     private String tok, srcEp = "browse";
     private float d, downX, downY, lastY, vy;
@@ -190,9 +190,16 @@ public class ShortsActivity extends Activity {
         setContentView(root);
         // transisi masuk digerakkan sendiri (tidak bergantung animasi jendela sistem): meluncur dari kanan/kiri
         final boolean fromRight = getIntent().getBooleanExtra("fromRight", true);
+        final boolean instant = getIntent().getBooleanExtra("instant", false);   // MainActivity sudah menggeser halamannya mengikuti jari
         final int sw = getResources().getDisplayMetrics().widthPixels;
-        root.setTranslationX(fromRight ? sw : -sw);
-        root.post(() -> root.animate().translationX(0f).setDuration(260).setInterpolator(new DecelerateInterpolator()).start());
+        if (!instant) {
+            root.setTranslationX(fromRight ? sw : -sw);
+            root.post(() -> root.animate().translationX(0f).setDuration(260).setInterpolator(new DecelerateInterpolator()).start());
+        }
+        root.post(() -> {   // beri tahu Main: Shorts sudah tampil, panel peek boleh disembunyikan
+            final Runnable r = onShown; onShown = null;
+            if (r != null) h.postDelayed(r, 120);
+        });
         h.postDelayed(tick, 250);
         loadMore();
     }
@@ -263,7 +270,7 @@ public class ShortsActivity extends Activity {
         root.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) {
-                downX = e.getRawX(); downY = e.getRawY(); lastY = downY; lastT = e.getEventTime(); vy = 0; dragging = false; hold = false; consumed = false;
+                downX = e.getRawX(); downY = e.getRawY(); lastY = downY; lastT = e.getEventTime(); vy = 0; dragging = false; hold = false; consumed = false; hDrag = false;
             }
             float dy = e.getRawY() - downY, dx = e.getRawX() - downX;
             if (a == MotionEvent.ACTION_MOVE) {
@@ -278,11 +285,22 @@ public class ShortsActivity extends Activity {
                 }
                 if (dragging) { updateDrag(dy); return true; }
             }
-            if (dragging && (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)) { endDrag(dy); return true; }
-            if (a == MotionEvent.ACTION_UP && !hold && Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                leave(dx > 0 ? 0 : 2);   // geser kanan = Home, geser kiri = Subscriptions
+            if (a == MotionEvent.ACTION_MOVE && !dragging && !hold && !hDrag && !leaving && Math.abs(dx) > dp(24) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                hDrag = true;   // geser horizontal: halaman Shorts ikut jari
+                MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL);
+                gd.onTouchEvent(c); c.recycle();
+            }
+            if (hDrag) {
+                if (a == MotionEvent.ACTION_MOVE) root.setTranslationX(dx);
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    hDrag = false;
+                    int sw = getResources().getDisplayMetrics().widthPixels;
+                    if (a == MotionEvent.ACTION_UP && Math.abs(dx) > sw * 0.25f) leave(dx > 0 ? 0 : 2);   // kanan = Home, kiri = Subscriptions
+                    else root.animate().translationX(0f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+                }
                 return true;
             }
+            if (dragging && (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)) { endDrag(dy); return true; }
             gd.onTouchEvent(e);
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 if (hold) { hold = false; pl[cur].setPlaybackParameters(new PlaybackParameters(1f)); }
@@ -294,6 +312,7 @@ public class ShortsActivity extends Activity {
     /** Callback ke MainActivity supaya tab di belakang sudah berganti selagi Shorts meluncur keluar. */
     interface LeaveListener { void onLeave(int tab); }
     static LeaveListener onLeave;
+    static Runnable onShown;
     private boolean leaving;
 
     /** tab: 0 = Home (keluar ke kanan), 2 = Subscriptions (keluar ke kiri), -1 = kembali (ke kanan). */

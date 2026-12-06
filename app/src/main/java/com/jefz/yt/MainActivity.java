@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private FrameLayout subsPage, subsBar, expand;
     private LinearLayout chList;
     private ImageView subsAll, bgSubs;
+    private FrameLayout shortsPeek;
     private View expDim;
     private PlayerView expPv;
     private boolean expOn;
@@ -125,6 +126,7 @@ public class MainActivity extends Activity {
         buildNav();
 
         buildExpand();
+        buildPeek();
         setContentView(Net.wrap(this, stack));
         getWindow().getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
             statusH = ins.getSystemWindowInsetTop(); navInset = ins.getSystemWindowInsetBottom();
@@ -423,6 +425,8 @@ public class MainActivity extends Activity {
         int navH = dp(58) + navInset;
         float miniTop = hh - (navH + dp(6)) - dp(66) + (navShown ? 0 : dp(58));
         PlayerHolder.miniX = dp(8) + dp(6); PlayerHolder.miniY = miniTop + dp(6); PlayerHolder.miniW = dp(96);
+        if (hh > stack.getWidth()) PlayerHolder.miniNavInset = navInset;   // hanya nilai potret yang dipercaya
+        PlayerHolder.miniNavShown = navShown;
     }
 
     @Override protected void onDestroy() {
@@ -432,6 +436,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        shortsPeek.setVisibility(View.GONE);
         if (req == 7 && res == RESULT_OK && data != null) selectTab(data.getIntExtra("tab", 0), false);   // dari Shorts geser kiri/kanan
     }
 
@@ -607,13 +612,41 @@ public class MainActivity extends Activity {
 
     private boolean swiping;
 
+    /** Panel hitam berikon Shorts yang meluncur mengikuti jari saat menggeser menuju Shorts. */
+    private void buildPeek() {
+        shortsPeek = new FrameLayout(this);
+        shortsPeek.setBackgroundColor(0xFF000000);
+        shortsPeek.setVisibility(View.GONE);
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(R.drawable.ic_shorts);
+        ic.setColorFilter(0xFFFFFFFF);
+        shortsPeek.addView(ic, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER));
+        stack.addView(shortsPeek, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private boolean shortsPair(int np) { return np == 1 && (tab == 0 || tab == 2); }
+
+    private void launchShorts(boolean fromRight) {
+        ShortsActivity.onLeave = t -> selectTab(t, false);
+        ShortsActivity.onShown = () -> shortsPeek.setVisibility(View.GONE);
+        startActivityForResult(new Intent(this, ShortsActivity.class).putExtra("fromRight", fromRight).putExtra("instant", true), 7);
+        overridePendingTransition(0, 0);
+        stack.postDelayed(() -> shortsPeek.setVisibility(View.GONE), 1500);   // jaga-jaga
+    }
+
     private boolean pairOk(int np) { return (tab == 2 && np == 3) || (tab == 3 && np == 2); }
 
     private void followSwipe(float dx) {
         int np = dx < 0 ? tab + 1 : tab - 1;
+        int w = stack.getWidth();
+        if (swipeNb == 1 && !shortsPair(np)) { shortsPeek.setVisibility(View.GONE); swipeNb = -1; }
+        if (shortsPair(np)) {
+            if (swipeNb != 1) { swipeNb = 1; shortsPeek.setTranslationX(dx < 0 ? w : -w); shortsPeek.setVisibility(View.VISIBLE); }
+            shortsPeek.setTranslationX(dx < 0 ? w + dx : -w + dx);
+            return;
+        }
         if (!pairOk(np)) return;
         View cur = contentView(tab), nb = contentView(np);
-        int w = stack.getWidth();
         if (swipeNb != np) {
             swipeNb = np;
             if (np == 2) buildYou();
@@ -629,6 +662,18 @@ public class MainActivity extends Activity {
     private boolean endSwipe(float dx) {
         final int np = dx < 0 ? tab + 1 : tab - 1;
         int w = stack.getWidth();
+        if (swipeNb == 1 && shortsPair(np)) {
+            swipeNb = -1;
+            final boolean fromRight = dx < 0;
+            DecelerateInterpolator ip0 = new DecelerateInterpolator();
+            if (Math.abs(dx) > w * 0.25f) {
+                shortsPeek.animate().translationX(0f).setDuration(160).setInterpolator(ip0).withEndAction(() -> launchShorts(fromRight)).start();
+            } else {
+                shortsPeek.animate().translationX(fromRight ? w : -w).setDuration(170).setInterpolator(ip0)
+                        .withEndAction(() -> shortsPeek.setVisibility(View.GONE)).start();
+            }
+            return true;
+        }
         boolean handled = swipeNb == np && pairOk(np);
         if (handled) {
             final View cur = contentView(tab), nb = contentView(np);
@@ -760,11 +805,17 @@ public class MainActivity extends Activity {
     private View hcard(final Video v, final java.util.List<Video> list, final int idx, final boolean openList) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout tf = new FrameLayout(this);
+        boolean isP = v.type.equals("p");
+        if (isP) Cards.layers(this, tf, d, 4);
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        c.addView(iv, new LinearLayout.LayoutParams(dp(176), dp(99)));
+        tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         if (!v.thumb.isEmpty()) com.bumptech.glide.Glide.with(this).load(v.thumb)
                 .transform(new com.bumptech.glide.load.resource.bitmap.RoundedCorners(dp(10))).into(iv);
+        String bt = isP ? "Mix/List" : v.dur;
+        if (!bt.isEmpty()) Cards.badge(this, tf, bt, d);
+        c.addView(tf, new LinearLayout.LayoutParams(dp(176), dp(99) + (isP ? dp(8) : 0)));
         TextView t = new TextView(this);
         t.setText(v.title); t.setTextColor(JTheme.text()); t.setTextSize(14); t.setMaxLines(2);
         t.setPadding(0, dp(6), 0, 0);

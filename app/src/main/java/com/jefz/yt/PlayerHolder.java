@@ -23,6 +23,9 @@ public final class PlayerHolder {
     public static List<Video> related;
     /** Posisi video mini player di layar (px), diisi MainActivity. */
     public static float miniX, miniY, miniW;
+    /** Inset nav bar saat potret & apakah tab bawah sedang tampil (orientasi-independen), diisi MainActivity. */
+    public static int miniNavInset = -1;
+    public static boolean miniNavShown = true;
     /** Diisi PlayerActivity selagi hidup: dir = +1 berikutnya, -1 sebelumnya. */
     public static java.util.function.IntConsumer handler;
 
