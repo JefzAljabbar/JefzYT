@@ -145,6 +145,15 @@ public final class Auth {
                 }
                 return;
             }
+            JSONObject chr = j.optJSONObject("channelRenderer");
+            if (chr == null) chr = j.optJSONObject("gridChannelRenderer");
+            if (chr != null) {
+                String id = chr.optString("channelId");
+                String th = lastUrl(chr.optJSONObject("thumbnail"));
+                if (th.startsWith("//")) th = "https:" + th;
+                if (!id.isEmpty() && seen.add(id)) out.add(new Video(id, txt(chr.optJSONObject("title")), "", th, "", "", "c"));
+                return;
+            }
             JSONObject pl = j.optJSONObject("playlistRenderer");
             if (pl != null) {
                 String id = pl.optString("playlistId");
@@ -152,7 +161,7 @@ public final class Auth {
                 String t = tn != null && tn.length() > 0 ? lastUrl(tn.optJSONObject(0)) : "";
                 if (!id.isEmpty() && seen.add(id))
                     out.add(new Video(id, txt(pl.optJSONObject("title")), txt(pl.optJSONObject("shortBylineText")), t,
-                            pl.optString("videoCount").isEmpty() ? "" : pl.optString("videoCount") + " video", "", "p"));
+                            pl.optString("videoCount").isEmpty() ? "" : pl.optString("videoCount") + " video", watchVid(pl), "p"));
                 return;
             }
             JSONObject reel = j.optJSONObject("reelItemRenderer");
@@ -174,7 +183,13 @@ public final class Auth {
             JSONObject lv = j.optJSONObject("lockupViewModel");
             if (lv != null) {
                 String id = lv.optString("contentId"), ty = lv.optString("contentType");
-                boolean isV = "LOCKUP_CONTENT_TYPE_VIDEO".equals(ty), isP = "LOCKUP_CONTENT_TYPE_PLAYLIST".equals(ty);
+                boolean isV = "LOCKUP_CONTENT_TYPE_VIDEO".equals(ty), isP = "LOCKUP_CONTENT_TYPE_PLAYLIST".equals(ty), isC = "LOCKUP_CONTENT_TYPE_CHANNEL".equals(ty);
+                if (isC && !id.isEmpty() && seen.add(id)) {
+                    Object t = p(lv, "metadata", "lockupMetadataViewModel", "title", "content");
+                    Object u = p(lv, "contentImage", "decoratedAvatarViewModel", "avatar", "avatarViewModel", "image", "sources", "#0", "url");
+                    out.add(new Video(id, t == null ? "" : t.toString(), "", u == null ? "" : u.toString(), "", "", "c"));
+                    return;
+                }
                 if ((isV || isP) && !id.isEmpty() && seen.add(id)) {
                     Object t = p(lv, "metadata", "lockupMetadataViewModel", "title", "content");
                     Object ch = p(lv, "metadata", "lockupMetadataViewModel", "metadata", "contentMetadataViewModel",
@@ -194,7 +209,7 @@ public final class Auth {
                         Object u = p(lv, "contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel", "image", "sources", "#0", "url");
                         th = u != null ? u.toString() : (id.startsWith("RD") && id.length() == 13 ? ytimg(id.substring(2)) : "");
                     }
-                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(), th, mt.toString(), "", isP ? "p" : "v"));
+                    out.add(new Video(id, t == null ? "" : t.toString(), ch == null ? "" : ch.toString(), th, mt.toString(), isP ? watchVid(lv) : "", isP ? "p" : "v"));
                 }
                 return;
             }
@@ -216,6 +231,76 @@ public final class Auth {
             JSONArray a = (JSONArray) o;
             for (int i = 0; i < a.length(); i++) walk(a.opt(i), out, seen, st);
         }
+    }
+
+    /** videoId awal dari watchEndpoint di dalam objek (untuk Mix/playlist). */
+    private static String watchVid(Object o) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            JSONObject we = j.optJSONObject("watchEndpoint");
+            if (we != null && !we.optString("videoId").isEmpty()) return we.optString("videoId");
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) { String r = watchVid(j.opt(k.next())); if (!r.isEmpty()) return r; }
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) { String r = watchVid(a.opt(i)); if (!r.isEmpty()) return r; }
+        }
+        return "";
+    }
+
+    /** Antrean Mix/playlist yang benar + indeks video yang dipilih. Hasil: {List<Video>, Integer}. */
+    public static Object[] playlistQueue(Context c, String pid, String start) throws Exception {
+        List<Video> out = new ArrayList<>();
+        int sel = 0;
+        if (pid.startsWith("RD")) {
+            JSONObject ex = new JSONObject().put("playlistId", pid);
+            String vid = start != null && !start.isEmpty() ? start : (pid.length() == 13 ? pid.substring(2) : null);
+            if (vid != null) ex.put("videoId", vid);
+            JSONObject root = new JSONObject(raw(c, "next", ex, false));
+            JSONObject pl = findKey(root, "playlist");
+            if (pl != null && pl.optJSONObject("playlist") != null) pl = pl.optJSONObject("playlist");
+            JSONArray cont = pl == null ? null : pl.optJSONArray("contents");
+            if (cont != null) for (int i = 0; i < cont.length(); i++) {
+                JSONObject el = cont.optJSONObject(i);
+                if (el == null) continue;
+                List<Video> one = new ArrayList<>();
+                walk(el, one, new HashSet<>(), new String[4]);
+                if (one.isEmpty()) continue;
+                JSONObject r = findKey(el, "playlistPanelVideoRenderer");
+                if (r != null && r.optBoolean("selected")) sel = out.size();
+                out.add(one.get(0));
+            }
+        } else {
+            for (Video v : page(c, "browse", new JSONObject().put("browseId", "VL" + pid)).items)
+                if (v.type.equals("v") || v.type.equals("s")) out.add(v);
+        }
+        if (start != null && !start.isEmpty()) for (int i = 0; i < out.size(); i++) if (out.get(i).id.equals(start)) sel = i;
+        return new Object[]{out, sel};
+    }
+
+    /** Catat tontonan ke riwayat akun Google yang login (sinkron dengan YouTube). */
+    public static void markWatched(Context c, String vid) {
+        if (!loggedIn(c)) return;
+        try {
+            String s = raw(c, "player", new JSONObject().put("videoId", vid).put("contentCheckOk", true).put("racyCheckOk", true), true);
+            JSONObject pt = findKey(new JSONObject(s), "playbackTracking");
+            if (pt == null) return;
+            String abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+            StringBuilder cpn = new StringBuilder();
+            java.util.Random rnd = new java.util.Random();
+            for (int i = 0; i < 16; i++) cpn.append(abc.charAt(rnd.nextInt(abc.length())));
+            String ck = cookie(c);
+            for (String key : new String[]{"videostatsPlaybackUrl", "videostatsWatchtimeUrl"}) {
+                JSONObject o = pt.optJSONObject(key);
+                if (o == null || o.optString("baseUrl").isEmpty()) continue;
+                String u = o.optString("baseUrl");
+                u += (u.contains("?") ? "&" : "?") + "ver=2&cpn=" + cpn + "&cmt=" + (key.contains("Watchtime") ? "5" : "0")
+                        + "&el=detailpage&st=0&et=" + (key.contains("Watchtime") ? "5" : "0");
+                Request r = new Request.Builder().url(u).header("User-Agent", Net.UA).header("Cookie", ck)
+                        .header("Authorization", sapisidHash(ck)).header("X-Origin", "https://www.youtube.com").build();
+                try (Response res = Net.CLIENT.newCall(r).execute()) { }
+            }
+        } catch (Throwable ignored) { }
     }
 
     private static Object p(Object o, String... ks) {

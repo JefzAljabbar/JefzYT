@@ -58,9 +58,15 @@ public class PlayerActivity extends Activity {
     private boolean fs, inPip, consumeUp, longPress, descOpen, dragging, scaling, liked, disliked, subscribed;
     private int playerH, gen;
     private WaterView water;
-    private float tgtX, tgtY, sMini = 0.27f, dragP;
+    private float tx1, ty1, dragDen, sMini = 0.27f, dragP;
+    private boolean dragOk, rp;
+    private final Blur.Src pageSrc = new Blur.Src();
+    private final List<View> glassViews = new ArrayList<>();
+    private final Runnable pageTick = new Runnable() { @Override public void run() { schedulePage(); h.postDelayed(this, 700); } };
     private int fromY = -1;
-    private LinearLayout queuePane;
+    private FrameLayout queuePane;
+    private ImageView qBg;
+    private View qBar;
     private ListView qList;
     private BaseAdapter qAdapter;
     private TextView qTitle, qSub;
@@ -86,7 +92,7 @@ public class PlayerActivity extends Activity {
         }
 
         @Override public void onPlaybackStateChanged(int st) {
-            if (st != Player.STATE_ENDED) return;
+            if (st != Player.STATE_ENDED || !Prefs.on(PlayerActivity.this, "autoplay")) return;
             List<Video> q = PlayerHolder.queue;
             if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); }
             else if (q != null && loopQueue && !q.isEmpty()) { PlayerHolder.qIndex = 0; open(q.get(0).url()); }
@@ -104,13 +110,18 @@ public class PlayerActivity extends Activity {
         return i;
     }
 
+    private void glass(View v, int radiusDp, int tint) {
+        v.setBackground(new Blur.Glass(v, pageSrc, radiusDp * d, tint, 0x55FFFFFF, d));
+        glassViews.add(v);
+    }
+
     private TextView pill(String t, int icon, View.OnClickListener l) {
         TextView c = new TextView(this);
         c.setText(t); c.setTextColor(0xFFFFFFFF); c.setTextSize(13); c.setGravity(Gravity.CENTER_VERTICAL);
         c.setCompoundDrawablePadding(dp(6));
         c.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
         c.setPadding(dp(14), dp(9), dp(14), dp(9));
-        c.setBackground(Net.pane(22, d));
+        glass(c, 22, 0x55000000);
         c.setOnClickListener(l);
         return c;
     }
@@ -121,6 +132,7 @@ public class PlayerActivity extends Activity {
         d = getResources().getDisplayMetrics().density;
         player = PlayerHolder.get(this);
         player.addListener(ended);
+        PlayerHolder.handler = dir -> runOnUiThread(() -> { if (dir > 0) nextVideo(); else prevVideo(); });
         playerH = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 9 / 16;
 
         stack = new FrameLayout(this);
@@ -147,8 +159,8 @@ public class PlayerActivity extends Activity {
         ctl = new PlayerControls(this, player, new PlayerControls.Cb() {
             public void minimize() { minimizeNow(); }
             public void fullscreen() { setFs(!fs); }
-            public void quality() { pickQuality(); }
-            public void speed() { pickSpeed(); }
+            public void quality(View a) { pickQuality(a); }
+            public void speed(View a) { pickSpeed(a); }
             public void next() { nextVideo(); }
             public void prev() { prevVideo(); }
         });
@@ -172,7 +184,8 @@ public class PlayerActivity extends Activity {
         // baris channel: logo + nama + subscriber + tombol berlangganan
         LinearLayout chRow = new LinearLayout(this);
         chRow.setGravity(Gravity.CENTER_VERTICAL);
-        chRow.setPadding(0, dp(12), 0, dp(8));
+        chRow.setPadding(dp(10), dp(6), dp(10), dp(6));
+        glass(chRow, 22, 0x44000000);
         chAvatar = new ImageView(this);
         chRow.addView(chAvatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout chTx = new LinearLayout(this);
@@ -192,7 +205,9 @@ public class PlayerActivity extends Activity {
         setSubStyle();
         subBtn.setOnClickListener(v -> toggleSub());
         chRow.addView(subBtn);
-        header.addView(chRow);
+        LinearLayout.LayoutParams crp = new LinearLayout.LayoutParams(-1, -2);
+        crp.topMargin = dp(10);
+        header.addView(chRow, crp);
 
         // statistik + tombol deskripsi (▶ / ▼)
         LinearLayout stRow = new LinearLayout(this);
@@ -212,7 +227,7 @@ public class PlayerActivity extends Activity {
         header.addView(stRow);
         desc = new TextView(this);
         desc.setTextColor(0xFFEDEDED); desc.setTextSize(13); desc.setVisibility(View.GONE);
-        desc.setPadding(dp(12), dp(10), dp(12), dp(10)); desc.setBackground(Net.pane(14, d));
+        desc.setPadding(dp(12), dp(10), dp(12), dp(10)); glass(desc, 14, 0x44000000);
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2);
         dl.topMargin = dp(6);
         header.addView(desc, dl);
@@ -225,7 +240,7 @@ public class PlayerActivity extends Activity {
         TextView disP = pill("Dislike", R.drawable.ic_dislike, v -> rate(false));
         acts.addView(likeP); acts.addView(disP, mlp()); 
         acts.addView(pill("Share", R.drawable.ic_share, v -> share()), mlp());
-        acts.addView(pill("Download", R.drawable.ic_download, v -> download()), mlp());
+        acts.addView(pill("Download", R.drawable.ic_download, v -> download(v)), mlp());
         acts.addView(pill("Mix", R.drawable.ic_mix, v -> startMix()), mlp());
         acts.addView(pill("Queue", R.drawable.ic_playlist, v -> { wantQueue = true; wantComments = false; updatePanes(); }), mlp());
         hs.addView(acts);
@@ -239,7 +254,7 @@ public class PlayerActivity extends Activity {
         LinearLayout cc = new LinearLayout(this);
         cc.setOrientation(LinearLayout.VERTICAL);
         cc.setPadding(dp(14), dp(12), dp(14), dp(12));
-        cc.setBackground(Net.pane(16, d));
+        glass(cc, 16, 0x44000000);
         cCount = new TextView(this);
         cCount.setText("Comments"); cCount.setTextColor(0xFFFFFFFF); cCount.setTextSize(14);
         cPreview = new TextView(this);
@@ -301,33 +316,11 @@ public class PlayerActivity extends Activity {
         cp.setVisibility(View.GONE);
         col.addView(cp, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        // ---- panel antrean (Mix / playlist) di bawah video ----
-        LinearLayout qp = new LinearLayout(this);
-        qp.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout qh = new LinearLayout(this);
-        qh.setGravity(Gravity.CENTER_VERTICAL);
-        qh.setPadding(dp(16), dp(10), dp(4), 0);
-        LinearLayout qt = new LinearLayout(this);
-        qt.setOrientation(LinearLayout.VERTICAL);
-        qTitle = new TextView(this);
-        qTitle.setTextColor(0xFFFFFFFF); qTitle.setTextSize(17); qTitle.setSingleLine(true);
-        qTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        qSub = new TextView(this);
-        qSub.setTextColor(0xFFC8C8C8); qSub.setTextSize(12); qSub.setSingleLine(true);
-        qt.addView(qTitle); qt.addView(qSub);
-        qh.addView(qt, new LinearLayout.LayoutParams(0, -2, 1f));
-        qh.addView(ibtn(R.drawable.ic_close, v -> { wantQueue = false; updatePanes(); }), new LinearLayout.LayoutParams(dp(44), dp(44)));
-        qp.addView(qh);
-        LinearLayout qc = new LinearLayout(this);
-        qc.setPadding(dp(10), dp(4), dp(10), dp(4));
-        final ImageView rep = ibtn(R.drawable.ic_repeat, null);
-        rep.setAlpha(0.5f);
-        rep.setOnClickListener(v -> { loopQueue = !loopQueue; rep.setAlpha(loopQueue ? 1f : 0.5f); hud(loopQueue ? "Repeat on" : "Repeat off"); });
-        qc.addView(rep, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        qc.addView(ibtn(R.drawable.ic_shuffle, v -> shuffleQueue()), new LinearLayout.LayoutParams(dp(44), dp(44)));
-        qp.addView(qc);
+        // ---- panel antrean (Mix / playlist): bar blur memudar di atas daftar, ikon = bubble ----
+        FrameLayout qp = new FrameLayout(this);
         qList = new ListView(this);
         qList.setDivider(null);
+        qList.setClipToPadding(false);
         qAdapter = new BaseAdapter() {
             public int getCount() { return PlayerHolder.queue == null ? 0 : PlayerHolder.queue.size(); }
             public Object getItem(int i) { return PlayerHolder.queue.get(i); }
@@ -341,7 +334,54 @@ public class PlayerActivity extends Activity {
             if (PlayerHolder.queue == null || i >= PlayerHolder.queue.size()) return;
             PlayerHolder.qIndex = i; open(PlayerHolder.queue.get(i).url());
         });
-        qp.addView(qList, new LinearLayout.LayoutParams(-1, 0, 1f));
+        qList.setOnScrollListener(new AbsListView.OnScrollListener() {
+            public void onScrollStateChanged(AbsListView v, int st) { }
+            public void onScroll(AbsListView v, int f, int vis, int tot) { schedulePage(); }
+        });
+        qp.addView(qList, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout bar = new FrameLayout(this);
+        qBg = new ImageView(this);
+        qBg.setScaleType(ImageView.ScaleType.FIT_XY);
+        bar.addView(qBg, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout bc = new LinearLayout(this);
+        bc.setOrientation(LinearLayout.VERTICAL);
+        bc.setPadding(0, 0, 0, dp(16));
+        LinearLayout qh = new LinearLayout(this);
+        qh.setGravity(Gravity.CENTER_VERTICAL);
+        qh.setPadding(dp(16), dp(8), dp(10), 0);
+        LinearLayout qt = new LinearLayout(this);
+        qt.setOrientation(LinearLayout.VERTICAL);
+        qTitle = new TextView(this);
+        qTitle.setTextColor(0xFFFFFFFF); qTitle.setTextSize(17); qTitle.setSingleLine(true);
+        qTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        qSub = new TextView(this);
+        qSub.setTextColor(0xFFC8C8C8); qSub.setTextSize(12); qSub.setSingleLine(true);
+        qt.addView(qTitle); qt.addView(qSub);
+        qh.addView(qt, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView qx = ibtn(R.drawable.ic_close, v -> { wantQueue = false; updatePanes(); });
+        glass(qx, 20, 0x55000000);
+        qh.addView(qx, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        bc.addView(qh);
+        LinearLayout qc = new LinearLayout(this);
+        qc.setPadding(dp(14), dp(6), dp(10), 0);
+        final ImageView rep = ibtn(R.drawable.ic_repeat, null);
+        rep.setAlpha(0.6f);
+        rep.setOnClickListener(v -> { loopQueue = !loopQueue; rep.setAlpha(loopQueue ? 1f : 0.6f); hud(loopQueue ? "Repeat on" : "Repeat off"); });
+        glass(rep, 20, 0x55000000);
+        LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(dp(38), dp(38));
+        ql.rightMargin = dp(8);
+        qc.addView(rep, ql);
+        ImageView shuf = ibtn(R.drawable.ic_shuffle, v -> shuffleQueue());
+        glass(shuf, 20, 0x55000000);
+        qc.addView(shuf, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        bc.addView(qc);
+        bar.addView(bc, new FrameLayout.LayoutParams(-1, -2));
+        qp.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        qBar = bar;
+        bar.addOnLayoutChangeListener((v, l, t, r, bt2, ol, ot, or, ob) -> {
+            int hh = bt2 - t;
+            if (qList.getPaddingTop() != hh) qList.setPadding(0, hh, 0, dp(8));
+        });
         queuePane = qp;
         qp.setVisibility(View.GONE);
         col.addView(qp, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -354,14 +394,16 @@ public class PlayerActivity extends Activity {
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) setFs(true);
         handle(getIntent());
         fromY = getIntent().getIntExtra("fromY", -1);
-        if (b == null) {   // dibuka dari mini player: video membesar dari posisi mini
+        h.postDelayed(pageTick, 500);
+        if (b == null && !getIntent().getBooleanExtra("noIntro", false)) {   // video membesar dari posisi mini player
             stack.setVisibility(View.INVISIBLE);
             stack.post(() -> {
-                if (box.getWidth() > 0) { computeGeo(); applyP(1f); }
+                boolean ok = box.getWidth() > 0;
+                if (ok) { computeGeo(); applyP(1f); }
                 stack.setVisibility(View.VISIBLE);
-                if (box.getWidth() > 0) animateP(1f, 0f, 240, null);
+                if (ok) animateP(1f, 0f, 240, () -> fromY = -1); else fromY = -1;
             });
-        }
+        } else fromY = -1;
     }
 
     private TextView likeP, disP;
@@ -375,8 +417,9 @@ public class PlayerActivity extends Activity {
     // ================= gestur =================
     private void setupGestures() {
         final ScaleGestureDetector sgd = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScale(ScaleGestureDetector s) { scaling = true; return true; }
+            @Override public boolean onScale(ScaleGestureDetector s) { if (!Prefs.on(PlayerActivity.this, "pinch_zoom")) return false; scaling = true; return true; }
             @Override public void onScaleEnd(ScaleGestureDetector s) {
+                if (!Prefs.on(PlayerActivity.this, "pinch_zoom")) return;
                 float f = s.getScaleFactor();
                 if (f > 1.05f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM); hud("Fill screen"); }
                 else if (f < 0.95f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT); hud("Fit screen"); }
@@ -386,6 +429,7 @@ public class PlayerActivity extends Activity {
             @Override public boolean onDown(MotionEvent e) { totalDy = 0; volAcc = -1; return true; }
             @Override public boolean onSingleTapUp(MotionEvent e) { ctl.toggle(); return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
+                if (!Prefs.on(PlayerActivity.this, "double_tap")) return false;
                 consumeUp = true; ctl.hide();
                 boolean right = e.getX() > box.getWidth() / 2f;
                 long np = player.getCurrentPosition() + (right ? 10000 : -10000);
@@ -396,7 +440,7 @@ public class PlayerActivity extends Activity {
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) {
-                if (scaling || dragging) return;
+                if (scaling || dragging || !Prefs.on(PlayerActivity.this, "hold_2x")) return;
                 longPress = true;
                 player.setPlaybackParameters(new PlaybackParameters(2f));
                 hud("⏩ 2x");
@@ -412,37 +456,6 @@ public class PlayerActivity extends Activity {
         });
         box.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) {
-                downRawX = e.getRawX(); downRawY = e.getRawY(); lastY = downRawY; lastT = e.getEventTime(); vy = 0; dragging = false;
-            }
-            // tarik ke bawah: video mengecil & bergeser ke posisi mini player (pakai koordinat layar supaya tidak bergetar)
-            if (a == MotionEvent.ACTION_MOVE) {
-                float dyRaw = e.getRawY() - downRawY, dxRaw = e.getRawX() - downRawX;
-                long now = e.getEventTime();
-                if (now > lastT) vy = 0.7f * vy + 0.3f * ((e.getRawY() - lastY) / (now - lastT) * 1000f);
-                lastY = e.getRawY(); lastT = now;
-                if (!dragging && !fs && !scaling && !longPress && dyRaw > dp(14) && Math.abs(dyRaw) > Math.abs(dxRaw) * 1.5f) {
-                    dragging = true; dragBase = dyRaw;
-                    MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL);
-                    gd.onTouchEvent(c); c.recycle();
-                    computeGeo();
-                    stack.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                }
-                if (dragging) {
-                    float ty = Math.max(0f, dyRaw - dragBase);
-                    dragP = tgtY > 1f ? Math.min(1f, ty / tgtY) : 0f;
-                    applyP(dragP);
-                    return true;
-                }
-            }
-            if (dragging) {
-                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                    dragging = false;
-                    if (dragP > 0.35f || vy > 1500f) animateP(dragP, 1f, 180, this::finishQuiet);
-                    else animateP(dragP, 0f, 170, null);
-                }
-                return true;
-            }
             sgd.onTouchEvent(e);
             gd.onTouchEvent(e);
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
@@ -453,29 +466,78 @@ public class PlayerActivity extends Activity {
         });
     }
 
-    // ---- transisi video <-> mini player: video mengecil/membesar ke posisi mini ----
-    private void computeGeo() {
+    /** Tarik ke bawah dari area mana pun (video, info, daftar yang sudah di atas) = seluruh halaman mengecil ke mini player. */
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            downRawX = e.getRawX(); downRawY = e.getRawY(); lastY = downRawY; lastT = e.getEventTime(); vy = 0; dragging = false;
+            dragOk = !fs && !inPip && !scaling && canStartDrag(e.getRawX(), e.getRawY());
+        }
+        if (dragOk && e.getPointerCount() == 1) {
+            if (a == MotionEvent.ACTION_MOVE) {
+                float dyRaw = e.getRawY() - downRawY, dxRaw = e.getRawX() - downRawX;
+                long now = e.getEventTime();
+                if (now > lastT) vy = 0.7f * vy + 0.3f * ((e.getRawY() - lastY) / (now - lastT) * 1000f);
+                lastY = e.getRawY(); lastT = now;
+                if (!dragging && !longPress && dyRaw > dp(14) && Math.abs(dyRaw) > Math.abs(dxRaw) * 1.5f) {
+                    dragging = true; dragBase = dyRaw;
+                    MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(c); c.recycle();
+                    computeGeo();
+                    stack.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                }
+                if (dragging) {
+                    float ty = Math.max(0f, dyRaw - dragBase);
+                    dragP = dragDen > 1f ? Math.min(1f, ty / dragDen) : 0f;
+                    applyP(dragP);
+                    return true;
+                }
+            } else if (dragging && (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)) {
+                dragging = false;
+                if (dragP > 0.35f || vy > 1500f) animateP(dragP, 1f, 180, this::finishQuiet);
+                else animateP(dragP, 0f, 170, null);
+                return true;
+            }
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    private boolean canStartDrag(float x, float y) {
         int[] loc = new int[2];
         box.getLocationOnScreen(loc);
-        float bl = loc[0] - box.getTranslationX(), bt = loc[1] - box.getTranslationY();
+        boolean inBox = x >= loc[0] && x <= loc[0] + box.getWidth() && y >= loc[1] && y <= loc[1] + box.getHeight();
+        if (inBox) return y < loc[1] + box.getHeight() - dp(44);   // jangan bentrok dengan slider
+        ListView l = commentsPane.getVisibility() == View.VISIBLE ? cv : (queuePane.getVisibility() == View.VISIBLE ? qList : lv);
+        return !l.canScrollVertically(-1);
+    }
+
+    // ---- transisi: SELURUH halaman mengecil ke posisi mini player (dan sebaliknya), tepat mengikuti jari ----
+    private void computeGeo() {
+        int[] o = new int[2];
+        stack.getLocationOnScreen(o);
+        float lx = box.getLeft() + col.getLeft(), ly = box.getTop() + col.getTop();
         android.graphics.Point real = new android.graphics.Point();
         getWindowManager().getDefaultDisplay().getRealSize(real);
         int navInset = Math.max(0, real.y - getResources().getDisplayMetrics().heightPixels);
-        int miniTop = fromY >= 0 ? fromY : real.y - (dp(58) + navInset + dp(6)) - dp(66);
-        sMini = dp(96) / (float) Math.max(1, box.getWidth());
-        tgtX = dp(14) - bl;
-        tgtY = miniTop + dp(6) - bt;
+        float mx = PlayerHolder.miniX > 0 ? PlayerHolder.miniX : dp(14);
+        float my = fromY >= 0 ? fromY : (PlayerHolder.miniY > 0 ? PlayerHolder.miniY : real.y - (dp(58) + navInset + dp(6)) - dp(66) + dp(6));
+        float mw = PlayerHolder.miniW > 0 ? PlayerHolder.miniW : dp(96);
+        sMini = mw / Math.max(1f, box.getWidth());
+        tx1 = mx - o[0] - sMini * lx;
+        ty1 = my - o[1] - sMini * ly;
+        dragDen = Math.max(1f, my - (o[1] + ly));
     }
 
     private void applyP(float p) {
         float s = 1f - p * (1f - sMini);
-        box.setPivotX(0f); box.setPivotY(0f);
-        box.setScaleX(s); box.setScaleY(s);
-        box.setTranslationX(p * tgtX); box.setTranslationY(p * tgtY);
+        stack.setPivotX(0f); stack.setPivotY(0f);
+        stack.setScaleX(s); stack.setScaleY(s);
+        stack.setTranslationX(p * tx1); stack.setTranslationY(p * ty1);
         float fade = Math.max(0f, 1f - p * 1.6f);
         lv.setAlpha(fade); commentsPane.setAlpha(fade); queuePane.setAlpha(fade);
         ctl.setAlpha(Math.max(0f, 1f - p * 4f));
-        water.setAlpha(1f - p); ambient.setAlpha(0.85f * (1f - p));
+        float bg = Math.max(0f, 1f - p * 1.15f);
+        water.setAlpha(bg); ambient.setAlpha(0.85f * bg);
     }
 
     private void animateP(float from, float to, long dur, final Runnable end) {
@@ -486,10 +548,37 @@ public class PlayerActivity extends Activity {
         an.addUpdateListener(x -> applyP((float) x.getAnimatedValue()));
         an.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) {
-                if (end != null) end.run(); else stack.setLayerType(View.LAYER_TYPE_NONE, null);
+                if (end != null) end.run();
+                stack.setLayerType(View.LAYER_TYPE_NONE, null);
             }
         });
         an.start();
+    }
+
+    // ---- blur bubble di halaman pemutar ----
+    private void schedulePage() {
+        if (rp || !Blur.enabled || dragging || stack.getScaleX() != 1f || stack.getWidth() == 0) return;
+        rp = true;
+        stack.postOnAnimation(() -> { rp = false; renderPageNow(); });
+    }
+
+    private void renderPageNow() {
+        int w = stack.getWidth(), hgt = stack.getHeight();
+        if (w == 0 || hgt == 0 || stack.getScaleX() != 1f) return;
+        List<View> src = new ArrayList<>();
+        src.add(water); src.add(ambient);
+        if (lv.getVisibility() == View.VISIBLE) src.add(lv);
+        if (queuePane.getVisibility() == View.VISIBLE) src.add(qList);
+        if (commentsPane.getVisibility() == View.VISIBLE) src.add(cv);
+        int[] loc = new int[2];
+        stack.getLocationOnScreen(loc);
+        pageSrc.setRect(Blur.bitmapRect(src, loc[0], loc[1], w, hgt, false), loc[0], loc[1], w, hgt);
+        for (View v : glassViews) v.invalidate();
+        if (queuePane.getVisibility() == View.VISIBLE && qBar.getWidth() > 0 && qBar.getHeight() > 0) {   // bar Mix: blur + memudar
+            int[] bl = new int[2];
+            qBar.getLocationOnScreen(bl);
+            qBg.setImageBitmap(Blur.bitmapRect(src, bl[0], bl[1], qBar.getWidth(), qBar.getHeight(), true));
+        }
     }
 
     private void hud(String t) {
@@ -519,6 +608,7 @@ public class PlayerActivity extends Activity {
 
     private void minimizeNow() {
         if (fs) { setFs(false); return; }
+        if (!Prefs.on(this, "mini_player")) { player.pause(); finishQuiet(); return; }
         computeGeo();
         animateP(0f, 1f, 220, this::finishQuiet);
     }
@@ -538,23 +628,18 @@ public class PlayerActivity extends Activity {
         if (in.getBooleanExtra("keep", false)) { title.setText(PlayerHolder.title); ctl.setLoading(false); return; }
         final String pid = in.getStringExtra("pid");
         if (pid != null) {
-            final String ptitle = in.getStringExtra("ptitle");
+            final String ptitle = in.getStringExtra("ptitle"), pstart = in.getStringExtra("pstart");
             title.setText("Loading…"); ctl.setLoading(true);
             new Thread(() -> {
                 try {
-                    Auth.Page pg;
-                    if (pid.startsWith("RD")) {
-                        JSONObject ex = new JSONObject().put("playlistId", pid);
-                        if (pid.length() == 13) ex.put("videoId", pid.substring(2));
-                        pg = Auth.page(this, "next", ex);
-                    } else pg = Auth.page(this, "browse", new JSONObject().put("browseId", "VL" + pid));
-                    final List<Video> vs = new ArrayList<>();
-                    for (Video v : pg.items) if (v.type.equals("v") || v.type.equals("s")) vs.add(v);
+                    Object[] q = Auth.playlistQueue(this, pid, pstart);
+                    @SuppressWarnings("unchecked") final List<Video> vs = (List<Video>) q[0];
+                    final int st = (Integer) q[1];
                     if (vs.isEmpty()) throw new Exception("Empty playlist");
                     runOnUiThread(() -> {
-                        PlayerHolder.queue = vs; PlayerHolder.qIndex = 0;
+                        PlayerHolder.queue = vs; PlayerHolder.qIndex = Math.min(st, vs.size() - 1);
                         PlayerHolder.queueTitle = ptitle == null ? "Playlist" : ptitle;
-                        wantQueue = true; refreshQueue(); open(vs.get(0).url());
+                        wantQueue = true; refreshQueue(); open(vs.get(PlayerHolder.qIndex).url());
                     });
                 } catch (Throwable e) { runOnUiThread(() -> { ctl.setLoading(false); title.setText("Failed to load: " + e); }); }
             }).start();
@@ -594,6 +679,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void startSvc() {
+        if (!Prefs.on(this, "bg_play")) return;
         Intent s = new Intent(this, PlaybackService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
     }
@@ -624,6 +710,7 @@ public class PlayerActivity extends Activity {
         related.clear();
         for (InfoItem i : si.getRelatedItems()) if (i instanceof StreamInfoItem) related.add(Cards.from((StreamInfoItem) i));
         adapter.notifyDataSetChanged();
+        PlayerHolder.related = new ArrayList<>(related);
         lv.setSelection(0);
         comments.clear(); cAdapter.notifyDataSetChanged();
         cCount.setText("Comments"); cPreview.setText("Tap to view comments");
@@ -632,7 +719,11 @@ public class PlayerActivity extends Activity {
         loadComments();
         Store.addFront(this, "history", new Video(si.getUrl().replaceAll(".*v=", ""), si.getName(), si.getUploaderName(), th,
                 stats.getText().toString(), Cards.dur(si.getDuration())), 100);
-        if (start) { play(0); startSvc(); } else ctl.setLoading(false);
+        if (start) {
+            play(0); startSvc();
+            final String wid = PlayerHolder.url.replaceAll(".*v=", "");
+            new Thread(() -> Auth.markWatched(this, wid)).start();   // masuk riwayat akun Google
+        } else ctl.setLoading(false);
         try {
             List<Video> q = PlayerHolder.queue;
             Video nx = q != null && PlayerHolder.qIndex + 1 < q.size() ? q.get(PlayerHolder.qIndex + 1) : (related.isEmpty() ? null : related.get(0));
@@ -670,24 +761,26 @@ public class PlayerActivity extends Activity {
     }
 
     // ================= menu =================
-    private void pickQuality() {
+    private void pickQuality(View anchor) {
         if (info == null) return;
         final List<String> vals = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         vals.add("auto"); labels.add("Auto (recommended)");
         for (int hh : Streams.heights(info)) { vals.add(String.valueOf(hh)); labels.add(hh + "p"); }
-        new AlertDialog.Builder(this).setTitle("Quality").setItems(labels.toArray(new String[0]), (dlg, i) -> {
+        int sel = Math.max(0, vals.indexOf(Store.quality(this)));
+        GlassMenu.show(this, anchor, labels.toArray(new String[0]), sel, i -> {
             Store.setQuality(this, vals.get(i)); updQualityLabel(); play(player.getCurrentPosition());
-        }).show();
+        });
     }
 
-    private void pickSpeed() {
+    private void pickSpeed(View anchor) {
         final float[] v = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
         String[] l = new String[v.length];
-        for (int i = 0; i < v.length; i++) l[i] = v[i] == 1f ? "Normal" : v[i] + "x";
-        new AlertDialog.Builder(this).setTitle("Speed").setItems(l, (dlg, i) -> {
+        int sel = 3;
+        for (int i = 0; i < v.length; i++) { l[i] = v[i] == 1f ? "Normal" : v[i] + "x"; if (v[i] == curSpeed) sel = i; }
+        GlassMenu.show(this, anchor, l, sel, i -> {
             curSpeed = v[i]; player.setPlaybackParameters(new PlaybackParameters(curSpeed)); updQualityLabel();
-        }).show();
+        });
     }
 
     private void share() {
@@ -833,10 +926,10 @@ public class PlayerActivity extends Activity {
     }
 
     // ================= unduh =================
-    private void download() {
+    private void download(View anchor) {
         if (info == null) { Toast.makeText(this, "Not ready", Toast.LENGTH_SHORT).show(); return; }
-        String[] opts = {"Video – save in app", "Video – save to Downloads folder", "Audio only – save to Downloads"};
-        new AlertDialog.Builder(this).setTitle("Download").setItems(opts, (dlg, i) -> startDownload(i)).show();
+        String[] opts = {"Video – save in app", "Video – save to Downloads", "Audio only – save to Downloads"};
+        GlassMenu.show(this, anchor, opts, -1, i -> startDownload(i));
     }
 
     private void startDownload(int mode) {
@@ -901,6 +994,7 @@ public class PlayerActivity extends Activity {
     @Override protected void onUserLeaveHint() {
         if (Build.VERSION.SDK_INT >= 26 && player != null && player.isPlaying())
             enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build());
+        else if (player != null && !Prefs.on(this, "bg_play")) player.pause();
     }
 
     @Override public void onPictureInPictureModeChanged(boolean in, Configuration c) {
@@ -911,6 +1005,8 @@ public class PlayerActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        PlayerHolder.handler = null;
+        h.removeCallbacks(pageTick);
         player.removeListener(ended);
         pv.setPlayer(null);
         super.onDestroy();   // pemutar tetap jalan di latar / mini player

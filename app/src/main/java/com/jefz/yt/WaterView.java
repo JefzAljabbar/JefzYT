@@ -35,6 +35,7 @@ public class WaterView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (!Prefs.on(getContext(), "anim_bg")) { invalidate(); return; }
         an = ValueAnimator.ofFloat(0f, 1f);
         an.setDuration(60000); an.setInterpolator(new LinearInterpolator());
         an.setRepeatCount(ValueAnimator.INFINITE);

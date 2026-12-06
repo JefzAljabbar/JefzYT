@@ -9,19 +9,25 @@ import java.util.List;
 /** Blur "kaca": isi di belakang bar digambar ke bitmap kecil lalu dikaburkan. */
 final class Blur {
     private Blur() { }
+    static boolean enabled = true;
 
     /** Bitmap blur untuk wilayah layar [top, top+h). fade=true: gelap + memudar ke transparan di bawah (tanpa tepi solid). */
-    static Bitmap bitmap(List<View> srcs, int top, int h, int w, boolean fade) {
+    static Bitmap bitmap(List<View> srcs, int top, int h, int w, boolean fade) { return bitmapRect(srcs, 0, top, w, h, fade); }
+
+    static Bitmap bitmapRect(List<View> srcs, int left, int top, int w, int h, boolean fade) {
         final int S = 6;
         int bw = Math.max(2, w / S), bh = Math.max(2, h / S);
         Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         c.drawColor(0xFF050505);
         c.scale(bw / (float) w, bh / (float) h);
-        c.translate(0, -top);
+        c.translate(-left, -top);
+        int[] vl = new int[2];
         for (View v : srcs) {
             if (v == null || v.getVisibility() != View.VISIBLE || v.getWidth() == 0) continue;
             int sc = c.save();
+            v.getLocationOnScreen(vl);
+            c.translate(vl[0], vl[1]);
             if (v.getAlpha() < 1f) c.saveLayerAlpha(null, (int) (v.getAlpha() * 255));
             try { v.draw(c); } catch (Throwable ignored) { }
             c.restoreToCount(sc);
@@ -69,8 +75,9 @@ final class Blur {
 
     /** Hasil blur satu bar (dipakai bersama oleh semua bubble di dalamnya). */
     static final class Src {
-        Bitmap bmp; int top, w, h;
-        void set(Bitmap b, int t, int ww, int hh) { bmp = b; top = t; w = ww; h = hh; }
+        Bitmap bmp; int left, top, w, h;
+        void set(Bitmap b, int t, int ww, int hh) { bmp = b; left = 0; top = t; w = ww; h = hh; }
+        void setRect(Bitmap b, int l, int t, int ww, int hh) { bmp = b; left = l; top = t; w = ww; h = hh; }
     }
 
     /** Latar bubble: menampilkan bagian blur yang tepat di belakang view-nya, dipotong bentuk bubble. */
@@ -96,11 +103,11 @@ final class Blur {
             c.save();
             c.clipPath(path);
             Bitmap bm = s.bmp;
-            if (bm != null && s.w > 0 && s.h > 0) {
-                v.getLocationInWindow(loc);
+            if (enabled && bm != null && s.w > 0 && s.h > 0) {
+                v.getLocationOnScreen(loc);
                 float sx = bm.getWidth() / (float) s.w, sy = bm.getHeight() / (float) s.h;
-                int l = Math.max(0, (int) (loc[0] * sx)), t = Math.max(0, (int) ((loc[1] - s.top) * sy));
-                int rr = Math.min(bm.getWidth(), Math.max(l + 1, (int) ((loc[0] + b.width()) * sx)));
+                int l = Math.max(0, (int) ((loc[0] - s.left) * sx)), t = Math.max(0, (int) ((loc[1] - s.top) * sy));
+                int rr = Math.min(bm.getWidth(), Math.max(l + 1, (int) ((loc[0] - s.left + b.width()) * sx)));
                 int bb = Math.min(bm.getHeight(), Math.max(t + 1, (int) ((loc[1] - s.top + b.height()) * sy)));
                 if (t < bm.getHeight() && l < bm.getWidth()) { src.set(l, t, rr, bb); c.drawBitmap(bm, src, b, bp); }
             }

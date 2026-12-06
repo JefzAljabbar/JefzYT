@@ -18,7 +18,7 @@ import java.util.Locale;
 
 /** Kontrol pemutar bertema kaca: slider mentok bawah, waktu & fullscreen di atas slider, ring loading besar. */
 final class PlayerControls extends FrameLayout {
-    interface Cb { void minimize(); void fullscreen(); void quality(); void speed(); void next(); void prev(); }
+    interface Cb { void minimize(); void fullscreen(); void quality(View anchor); void speed(View anchor); void next(); void prev(); }
 
     /** Slider tipis di dasar video. */
     static final class TimeBar extends View {
@@ -37,12 +37,12 @@ final class PlayerControls extends FrameLayout {
         }
 
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), bh = (drag ? 5 : 3) * d, y = h - bh;
-            p.setColor(0x44FFFFFF); c.drawRect(0, y, w, h, p);
+            float w = getWidth(), h = getHeight(), bh = (drag ? 5 : 3) * d, pad = 9 * d, y = h - pad - bh, yb = y + bh;   // naik sedikit supaya bulatan penuh
+            p.setColor(0x44FFFFFF); c.drawRect(0, y, w, yb, p);
             if (dur > 0) {
-                p.setColor(0x88FFFFFF); c.drawRect(0, y, w * Math.min(1f, buf / (float) dur), h, p);
-                p.setColor(0xFFFF2D55); float px = w * Math.min(1f, pos / (float) dur); c.drawRect(0, y, px, h, p);
-                c.drawCircle(px, h - bh / 2, (drag ? 8 : 5) * d, p);
+                p.setColor(0x88FFFFFF); c.drawRect(0, y, w * Math.min(1f, buf / (float) dur), yb, p);
+                p.setColor(0xFFFF2D55); float px = w * Math.min(1f, pos / (float) dur); c.drawRect(0, y, px, yb, p);
+                c.drawCircle(px, y + bh / 2, (drag ? 8 : 5) * d, p);
             }
         }
 
@@ -73,7 +73,7 @@ final class PlayerControls extends FrameLayout {
         @Override public void run() {
             if (!isAttachedToWindow()) return;
             long du = Math.max(0, player.getDuration() == androidx.media3.common.C.TIME_UNSET ? 0 : player.getDuration());
-            if (!bar.drag) { pos.setText(fmt(player.getCurrentPosition())); dur.setText(fmt(du)); }
+            if (!bar.drag) { pos.setText(fmtPos(player.getCurrentPosition())); dur.setText(" / " + fmtDur(du)); }
             bar.set(player.getCurrentPosition(), player.getBufferedPosition(), du);
             h.postDelayed(this, 400);
         }
@@ -83,6 +83,18 @@ final class PlayerControls extends FrameLayout {
         @Override public void onPlaybackStateChanged(int s) { upd(); }
         @Override public void onPlayWhenReadyChanged(boolean b, int r) { upd(); }
     };
+
+    /** Posisi: 00:32 (atau 1:02:03). */
+    static String fmtPos(long ms) {
+        long s = Math.max(0, ms / 1000), hh = s / 3600, m = (s % 3600) / 60, x = s % 60;
+        return hh > 0 ? String.format(Locale.US, "%d:%02d:%02d", hh, m, x) : String.format(Locale.US, "%02d:%02d", m, x);
+    }
+
+    /** Durasi: 2:04:18 atau 2:04. */
+    static String fmtDur(long ms) {
+        long s = Math.max(0, ms / 1000), hh = s / 3600, m = (s % 3600) / 60, x = s % 60;
+        return hh > 0 ? String.format(Locale.US, "%d:%02d:%02d", hh, m, x) : String.format(Locale.US, "%d:%02d", m, x);
+    }
 
     static String fmt(long ms) {
         long s = Math.max(0, ms / 1000), hh = s / 3600, m = (s % 3600) / 60, x = s % 60;
@@ -95,6 +107,12 @@ final class PlayerControls extends FrameLayout {
         int p = Math.round(padDp * d);
         i.setPadding(p, p, p, p);
         return i;
+    }
+
+    private GradientDrawable bubble() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0x77000000); g.setStroke(Math.max(1, Math.round(d)), 0x55FFFFFF); g.setCornerRadius(14 * d);
+        return g;
     }
 
     private TextView chip(String t) {
@@ -123,8 +141,8 @@ final class PlayerControls extends FrameLayout {
         View sp = new View(c);
         t.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
         qBtn = chip("Auto"); sBtn = chip("1x");
-        qBtn.setOnClickListener(v -> { cb.quality(); poke(); });
-        sBtn.setOnClickListener(v -> { cb.speed(); poke(); });
+        qBtn.setOnClickListener(v -> { cb.quality(qBtn); poke(); });
+        sBtn.setOnClickListener(v -> { cb.speed(sBtn); poke(); });
         t.addView(qBtn);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
         sl.leftMargin = Math.round(8 * d);
@@ -162,23 +180,30 @@ final class PlayerControls extends FrameLayout {
         b.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xAA000000, 0x00000000}));
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Math.round(12 * d), 0, Math.round(4 * d), 0);
+        row.setPadding(Math.round(10 * d), 0, Math.round(10 * d), Math.round(3 * d));
+        // waktu & layar penuh = bubble kecil tepat di atas slider
+        LinearLayout tp = new LinearLayout(c);
+        tp.setGravity(Gravity.CENTER_VERTICAL);
+        tp.setPadding(Math.round(10 * d), Math.round(3 * d), Math.round(10 * d), Math.round(3 * d));
+        tp.setBackground(bubble());
         pos = new TextView(c); dur = new TextView(c);
-        pos.setTextColor(0xFFFFFFFF); pos.setTextSize(12); dur.setTextColor(0xBBFFFFFF); dur.setTextSize(12);
-        pos.setText("0:00"); dur.setText(" / 0:00");
-        row.addView(pos); row.addView(dur);
+        pos.setTextColor(0xFFFFFFFF); pos.setTextSize(11); dur.setTextColor(0xCCFFFFFF); dur.setTextSize(11);
+        pos.setText("00:00"); dur.setText(" / 0:00");
+        tp.addView(pos); tp.addView(dur);
+        row.addView(tp);
         View sp2 = new View(c);
         row.addView(sp2, new LinearLayout.LayoutParams(0, 1, 1f));
-        fs = icon(R.drawable.ic_fullscreen, 24, 10);
+        fs = icon(R.drawable.ic_fullscreen, 24, 7);
+        fs.setBackground(bubble());
         fs.setOnClickListener(v -> cb.fullscreen());
-        row.addView(fs, new LinearLayout.LayoutParams(Math.round(42 * d), Math.round(42 * d)));
+        row.addView(fs, new LinearLayout.LayoutParams(Math.round(32 * d), Math.round(26 * d)));
         b.addView(row, new LinearLayout.LayoutParams(-1, -2));
         bar = new TimeBar(c);
         bar.cb = new TimeBar.Seek() {
-            public void preview(long ms) { pos.setText(fmt(ms)); }
+            public void preview(long ms) { pos.setText(fmtPos(ms)); }
             public void commit(long ms) { player.seekTo(ms); poke(); }
         };
-        b.addView(bar, new LinearLayout.LayoutParams(-1, Math.round(22 * d)));
+        b.addView(bar, new LinearLayout.LayoutParams(-1, Math.round(26 * d)));
         bottom = b;
         addView(b, new LayoutParams(-1, -2, Gravity.BOTTOM));
 

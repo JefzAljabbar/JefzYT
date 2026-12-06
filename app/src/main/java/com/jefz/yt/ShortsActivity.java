@@ -43,6 +43,8 @@ public class ShortsActivity extends Activity {
     private FrameLayout root;
     private TextView hud;
     private ImageView ind, fsBtn;
+    private TextView qBtn;
+    private final StreamInfo[] infos = new StreamInfo[2];
     private ProgressBar pb;
     private final Handler h = new Handler(Looper.getMainLooper());
     private boolean fill = true, loading, dragging, hold, consumed;
@@ -160,6 +162,18 @@ public class ShortsActivity extends Activity {
         fp.setMargins(0, dp(34), dp(12), 0);
         root.addView(fsBtn, fp);
 
+        // kualitas (bawaan Auto) di sebelah ikon layar penuh
+        qBtn = new TextView(this);
+        qBtn.setText(Store.shortsQuality(this).equals("auto") ? "Auto" : Store.shortsQuality(this) + "p");
+        qBtn.setTextColor(0xFFFFFFFF); qBtn.setTextSize(13); qBtn.setGravity(Gravity.CENTER);
+        GradientDrawable qg = new GradientDrawable();
+        qg.setColor(0x77000000); qg.setStroke(Math.max(1, Math.round(d)), 0x66FFFFFF); qg.setCornerRadius(23 * d);
+        qBtn.setBackground(qg);
+        qBtn.setOnClickListener(v -> pickQuality());
+        FrameLayout.LayoutParams qp = new FrameLayout.LayoutParams(dp(64), dp(46), Gravity.TOP | Gravity.END);
+        qp.setMargins(0, dp(34), dp(12 + 46 + 8), 0);
+        root.addView(qBtn, qp);
+
         hud = new TextView(this);
         hud.setTextColor(0xFFFFFFFF); hud.setTextSize(16); hud.setAlpha(0f);
         hud.setPadding(dp(18), dp(10), dp(18), dp(10));
@@ -224,6 +238,7 @@ public class ShortsActivity extends Activity {
                 return true;
             }
             @Override public boolean onDoubleTap(MotionEvent e) {
+                if (!Prefs.on(ShortsActivity.this, "double_tap")) return false;
                 consumed = true;
                 boolean right = e.getX() > root.getWidth() / 2f;
                 ExoPlayer p = pl[cur];
@@ -234,6 +249,7 @@ public class ShortsActivity extends Activity {
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) {
+                if (!Prefs.on(ShortsActivity.this, "hold_2x")) return;
                 hold = true;
                 pl[cur].setPlaybackParameters(new PlaybackParameters(2f));
                 hud("⏩ 2x");
@@ -273,7 +289,7 @@ public class ShortsActivity extends Activity {
     private void leave(int tab) {
         setResult(RESULT_OK, new Intent().putExtra("tab", tab));
         finish();
-        overridePendingTransition(0, 0);
+        overridePendingTransition(tab == 0 ? R.anim.slide_in_left : R.anim.slide_in_right, tab == 0 ? R.anim.slide_out_right : R.anim.slide_out_left);
     }
 
     private void startDrag(float dy) {
@@ -345,7 +361,8 @@ public class ShortsActivity extends Activity {
                     pg[pi].chan.setText(si.getUploaderName());
                     String av = Streams.avatar(si);
                     if (av != null) Glide.with(this).load(av).transform(new CircleCrop()).into(pg[pi].avatar);
-                    pl[pi].setMediaSource(Streams.build(si, 360));   // stream gabungan: langsung main
+                    infos[pi] = si;
+                    pl[pi].setMediaSource(Streams.build(si, shortsH()));
                     pl[pi].prepare();
                     pl[pi].setPlayWhenReady(pi == cur && !dragging);
                     updSpinner();
@@ -359,7 +376,7 @@ public class ShortsActivity extends Activity {
     private void preloadNext() {
         int o = 1 - cur, ni = idx + 1;
         pg[o].root.setTranslationY(root.getHeight() + 50);
-        if (ni >= list.size()) { pg[o].bound = -1; return; }
+        if (ni >= list.size() || !Prefs.on(this, "shorts_prefetch")) { pg[o].bound = -1; return; }
         bindPage(o, ni);
         prepare(o, ni);
     }
@@ -428,6 +445,31 @@ public class ShortsActivity extends Activity {
         prepare(cur, 0);
         Store.addSeen(this, list.get(0).id);
         preloadNext();
+    }
+
+    /** Tinggi video: Auto = 360 (stream gabungan, langsung main); manual = pilihan tersimpan. */
+    private int shortsH() {
+        String q = Store.shortsQuality(this);
+        if (q.equals("auto")) return 360;
+        try { return Integer.parseInt(q); } catch (Exception e) { return 360; }
+    }
+
+    private void pickQuality() {
+        final StreamInfo si = infos[cur];
+        if (si == null) { Toast.makeText(this, "Not ready", Toast.LENGTH_SHORT).show(); return; }
+        final List<String> vals = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        vals.add("auto"); labels.add("Auto");
+        for (int hh : Streams.heights(si)) { vals.add(String.valueOf(hh)); labels.add(hh + "p"); }
+        int sel = Math.max(0, vals.indexOf(Store.shortsQuality(this)));
+        GlassMenu.show(this, qBtn, labels.toArray(new String[0]), sel, i -> {
+            Store.setShortsQuality(this, vals.get(i));
+            qBtn.setText(i == 0 ? "Auto" : labels.get(i));
+            long pos = pl[cur].getCurrentPosition();
+            pl[cur].setMediaSource(Streams.build(si, shortsH()), pos);
+            pl[cur].prepare(); pl[cur].setPlayWhenReady(true);
+            preloadNext();
+        });
     }
 
     private void like() {

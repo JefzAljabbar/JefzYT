@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 
+import java.util.List;
 import org.json.JSONObject;
 
 /** Daftar seperti YouTube: judul besar, kolom cari, chip filter, baris ringkas. */
@@ -109,12 +110,11 @@ public class ListActivity extends Activity {
             default: {   // playlist / mix
                 final String pid = id;
                 if (pid.startsWith("RD")) {
-                    final String vid = pid.length() == 13 ? pid.substring(2) : null;
-                    fl.load(FeedList.mk(this, "next", () -> {
-                        JSONObject ex = new JSONObject().put("playlistId", pid);
-                        if (vid != null) ex.put("videoId", vid);
-                        return Auth.page(this, "next", ex);
-                    }));
+                    fl.load(tk -> {
+                        Object[] q = Auth.playlistQueue(this, pid, null);
+                        @SuppressWarnings("unchecked") List<Video> vs = (List<Video>) q[0];
+                        return Auth.pageOf(vs, null);
+                    });
                 } else fl.load(FeedList.browse(this, "VL" + pid, null), "pl:" + pid);
             }
         }

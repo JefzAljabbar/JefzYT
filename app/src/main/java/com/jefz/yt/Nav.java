@@ -15,8 +15,12 @@ final class Nav {
     /** Playlist/Mix: langsung putar video pertama; queueTitle != null menampilkan panel antrean. */
     static void open(Activity a, Video v, List<Video> queue, int index, String queueTitle) {
         Intent i = new Intent(a, PlayerActivity.class);
+        if (v.type.equals("c")) {
+            a.startActivity(new Intent(a, ChannelActivity.class).putExtra("id", v.id).putExtra("name", v.title).putExtra("avatar", v.thumb));
+            return;
+        }
         if (v.type.equals("p")) {
-            i.putExtra("pid", v.id).putExtra("ptitle", v.title);
+            i.putExtra("pid", v.id).putExtra("ptitle", v.title).putExtra("pstart", v.dur);
         } else if (v.type.equals("d")) {
             i.putExtra("file", v.id).putExtra("title", v.title);
             PlayerHolder.queue = null; PlayerHolder.queueTitle = null;

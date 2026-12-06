@@ -56,6 +56,23 @@ public final class Cards {
                 .transition(DrawableTransitionOptions.withCrossFade(500)).into(iv);
     }
 
+    /** Lapisan di belakang thumbnail supaya Mix/playlist berbeda dari video biasa. */
+    static void layers(Activity a, FrameLayout tf, float d, int padDp) {
+        int pad = Math.round(padDp * d);
+        tf.setPadding(0, pad, 0, 0);
+        int[] cols = {0x33FFFFFF, 0x66FFFFFF};
+        for (int i = 0; i < 2; i++) {
+            View v = new View(a);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(cols[i]); g.setCornerRadius(8 * d);
+            v.setBackground(g);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, Math.round(padDp * d * 1.2f), Gravity.TOP);
+            int m = Math.round((padDp * (i == 0 ? 1.6f : 0.8f)) * d);
+            lp.setMargins(m, i == 0 ? 0 : pad / 2, m, 0);
+            tf.addView(v, lp);
+        }
+    }
+
     public static View card(Activity a, Video it, float d) {
         FrameLayout f = new FrameLayout(a);
         f.setBackgroundColor(0x22121212);
@@ -77,12 +94,25 @@ public final class Cards {
         int p = Math.round(8 * d);
         c.setPadding(p, p, p, p);
         FrameLayout tf = new FrameLayout(a);
+        boolean isP = it.type.equals("p");
+        if (isP) layers(a, tf, d, 12);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         if (!it.thumb.isEmpty())
             Glide.with(a).load(it.thumb).transform(new RoundedCorners(Math.round(12 * d)))
                     .transition(DrawableTransitionOptions.withCrossFade(250)).into(iv);
+        if (isP) {
+            TextView mb = new TextView(a);
+            mb.setText("Mix / Playlist"); mb.setTextColor(0xFFFFFFFF); mb.setTextSize(11);
+            mb.setPadding(Math.round(7 * d), Math.round(2 * d), Math.round(7 * d), Math.round(2 * d));
+            GradientDrawable g2 = new GradientDrawable();
+            g2.setColor(0xCC000000); g2.setCornerRadius(6 * d);
+            mb.setBackground(g2);
+            FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            mp.setMargins(0, 0, Math.round(8 * d), Math.round(8 * d));
+            tf.addView(mb, mp);
+        }
         if (!it.dur.isEmpty()) {
             TextView b = new TextView(a);
             b.setText(it.dur); b.setTextColor(0xFFFFFFFF); b.setTextSize(11);
@@ -95,7 +125,7 @@ public final class Cards {
             tf.addView(b, bp);
         }
         int w = a.getResources().getDisplayMetrics().widthPixels - Math.round(56 * d);
-        c.addView(tf, new LinearLayout.LayoutParams(-1, w * 9 / 16));
+        c.addView(tf, new LinearLayout.LayoutParams(-1, w * 9 / 16 + (isP ? Math.round(12 * d) : 0)));
         TextView t = new TextView(a);
         t.setText(it.title); t.setTextColor(0xFFFFFFFF); t.setTextSize(15);
         t.setMaxLines(2); t.setPadding(p / 2, p, p / 2, 0);
@@ -120,7 +150,20 @@ public final class Cards {
         LinearLayout r = new LinearLayout(a);
         r.setPadding(p, p / 2, p, p / 2);
         if (hi) r.setBackgroundColor(0x33FFFFFF);
+        if (it.type.equals("c")) {   // baris channel: logo bulat + nama
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView av = new ImageView(a);
+            r.addView(av, new LinearLayout.LayoutParams(Math.round(56 * d), Math.round(56 * d)));
+            if (!it.thumb.isEmpty()) Glide.with(a).load(it.thumb).transform(new com.bumptech.glide.load.resource.bitmap.CircleCrop()).into(av);
+            TextView nm = new TextView(a);
+            nm.setText(it.title); nm.setTextColor(0xFFFFFFFF); nm.setTextSize(15); nm.setSingleLine(true);
+            nm.setPadding(Math.round(14 * d), 0, 0, 0);
+            r.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+            return r;
+        }
         FrameLayout tf = new FrameLayout(a);
+        boolean isP = it.type.equals("p");
+        if (isP) layers(a, tf, d, 7);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
@@ -138,7 +181,7 @@ public final class Cards {
             bp.setMargins(0, 0, p / 2, p / 2);
             tf.addView(b, bp);
         }
-        r.addView(tf, new LinearLayout.LayoutParams(Math.round(160 * d), Math.round(90 * d)));
+        r.addView(tf, new LinearLayout.LayoutParams(Math.round(160 * d), Math.round(90 * d) + (isP ? Math.round(7 * d) : 0)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(p + 2, 0, 0, 0);
