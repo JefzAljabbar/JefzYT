@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     private HorizontalScrollView chipScroll, chScroll;
     private FrameLayout subsPage, subsBar, expand;
     private LinearLayout chList;
-    private ImageView subsAll;
+    private ImageView subsAll, bgSubs;
     private View expDim;
     private PlayerView expPv;
     private boolean expOn;
@@ -215,20 +215,22 @@ public class MainActivity extends Activity {
 
     private void buildSubsBar() {
         subsBar = new FrameLayout(this);
-        subsBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF2050505, 0xCC050505, 0x00050505}));
+        bgSubs = bgView();   // blur memudar yang mentok sampai atas layar (di bawah status bar), seperti beranda
+        bgSubs.clearColorFilter();
+        subsPage.addView(bgSubs, new FrameLayout.LayoutParams(-1, dp(100), Gravity.TOP));
         chScroll = new HorizontalScrollView(this);
         chScroll.setHorizontalScrollBarEnabled(false);
         chList = new LinearLayout(this);
         chList.setPadding(dp(10), dp(4), dp(58), dp(4));
         chScroll.addView(chList);
-        subsBar.addView(chScroll, new FrameLayout.LayoutParams(-1, dp(92)));
+        subsBar.addView(chScroll, new FrameLayout.LayoutParams(-1, dp(92), Gravity.TOP));
         subsAll = new ImageView(this);   // tombol di tepi kanan: semua channel (vertikal)
         subsAll.setImageResource(R.drawable.ic_playlist);
         subsAll.setPadding(dp(10), dp(10), dp(10), dp(10));
         subsAll.setBackground(new Blur.Glass(subsAll, subsSrc, 22 * d, 0x66000000, 0x66FFFFFF, d));
         subsAll.setOnClickListener(v -> ListActivity.start(this, "All subscriptions", "browse", "FEchannels"));
-        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL);
-        ap.rightMargin = dp(8);
+        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.TOP);
+        ap.rightMargin = dp(8); ap.topMargin = dp(24);
         subsBar.addView(subsAll, ap);
         subsPage.addView(subsBar, new FrameLayout.LayoutParams(-1, dp(92), Gravity.TOP));
     }
@@ -345,8 +347,9 @@ public class MainActivity extends Activity {
     private void openShorts() { openShorts(true); }
 
     private void openShorts(boolean fromRight) {
-        startActivityForResult(new Intent(this, ShortsActivity.class), 7);
-        overridePendingTransition(fromRight ? R.anim.slide_in_right : R.anim.slide_in_left, fromRight ? R.anim.slide_out_left : R.anim.slide_out_right);
+        ShortsActivity.onLeave = t -> selectTab(t, false);   // tab di belakang berganti selagi Shorts meluncur keluar
+        startActivityForResult(new Intent(this, ShortsActivity.class).putExtra("fromRight", fromRight), 7);
+        overridePendingTransition(0, 0);   // gerakan masuk dikerjakan ShortsActivity sendiri
     }
 
     // ---- mini -> pemutar: video di mini membesar mengikuti jari (lalu pemutar dibuka tanpa animasi lagi) ----
@@ -420,6 +423,11 @@ public class MainActivity extends Activity {
         int navH = dp(58) + navInset;
         float miniTop = hh - (navH + dp(6)) - dp(66) + (navShown ? 0 : dp(58));
         PlayerHolder.miniX = dp(8) + dp(6); PlayerHolder.miniY = miniTop + dp(6); PlayerHolder.miniW = dp(96);
+    }
+
+    @Override protected void onDestroy() {
+        ShortsActivity.onLeave = null;
+        super.onDestroy();
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -539,7 +547,13 @@ public class MainActivity extends Activity {
         home.lv.setPadding(dp(12), top, dp(12), navH + miniH + dp(12));
         subs.lv.setPadding(dp(4), statusH + dp(100), dp(4), navH + miniH + dp(12));
         FrameLayout.LayoutParams sbp = (FrameLayout.LayoutParams) subsBar.getLayoutParams();
-        sbp.topMargin = statusH; subsBar.setLayoutParams(sbp);
+        sbp.topMargin = 0; sbp.height = statusH + dp(92); subsBar.setLayoutParams(sbp);
+        FrameLayout.LayoutParams csp = (FrameLayout.LayoutParams) chScroll.getLayoutParams();
+        csp.topMargin = statusH; chScroll.setLayoutParams(csp);
+        FrameLayout.LayoutParams sap = (FrameLayout.LayoutParams) subsAll.getLayoutParams();
+        sap.topMargin = statusH + dp(24); subsAll.setLayoutParams(sap);
+        FrameLayout.LayoutParams bsp = (FrameLayout.LayoutParams) bgSubs.getLayoutParams();
+        bsp.height = statusH + dp(100); bgSubs.setLayoutParams(bsp);
         publishMini();
         you.setPadding(dp(12), statusH + dp(12), dp(12), navH + miniH + dp(12));
         sr.setProgressViewOffset(false, top - dp(30), top + dp(30));
@@ -711,10 +725,14 @@ public class MainActivity extends Activity {
             navSrc.set(Blur.bitmap(src, top, nav.getHeight(), w, false), top, w, nav.getHeight());
             for (LinearLayout t : tabs) t.invalidate();
         }
-        if (tab == 3 && subsPage.getVisibility() == View.VISIBLE && subsBar.getHeight() > 0) {
+        if (subsPage.getVisibility() == View.VISIBLE && subsBar.getHeight() > 0) {
+            List<View> ss = new ArrayList<>();   // sumber sendiri: tetap benar saat halaman sedang digeser
+            ss.add(needLogin); ss.add(subs.sr);
+            int bh = statusH + dp(100);
+            bgSubs.setImageBitmap(Blur.bitmap(ss, 0, bh, w, true));
             int[] lo = new int[2];
             subsBar.getLocationOnScreen(lo);
-            subsSrc.set(Blur.bitmap(src, lo[1], subsBar.getHeight(), w, false), lo[1], w, subsBar.getHeight());
+            subsSrc.set(Blur.bitmap(ss, lo[1], subsBar.getHeight(), w, false), lo[1], w, subsBar.getHeight());
             subsAll.invalidate();
         }
         if (mini.getVisibility() == View.VISIBLE && mini.getHeight() > 0) Blur.render(src, (int) mini.getY(), mini.getHeight(), w, bgMini);

@@ -46,6 +46,7 @@ public class PlayerActivity extends Activity {
     private FrameLayout box, stack;
     private LinearLayout col;
     private ListView lv, cv;
+    private FrameLayout lvBox;
     private View commentsPane;
     private TextView title, stats, desc, descToggle, chName, chSubs, subBtn, cPreview, cCount, hud;
     private ImageView ambient, chAvatar, likeBtn, dislikeBtn;
@@ -281,7 +282,11 @@ public class PlayerActivity extends Activity {
             Object o = p.getItemAtPosition(i);
             if (o instanceof Video) Nav.open(this, (Video) o, null, -1);
         });
-        col.addView(lv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // pembungkus yang memotong isi list di batasnya sendiri (col tidak memotong anak), supaya thumbnail tidak menutupi video
+        lvBox = new FrameLayout(this);
+        lvBox.setClipChildren(true);
+        lvBox.addView(lv, new FrameLayout.LayoutParams(-1, -1));
+        col.addView(lvBox, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // ---- halaman komentar (di bawah video, video tetap) ----
         LinearLayout cp = new LinearLayout(this);
@@ -338,6 +343,7 @@ public class PlayerActivity extends Activity {
             public void onScrollStateChanged(AbsListView v, int st) { }
             public void onScroll(AbsListView v, int f, int vis, int tot) { schedulePage(); }
         });
+        qp.setClipChildren(true);
         qp.addView(qList, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout bar = new FrameLayout(this);
         qBg = new ImageView(this);
@@ -567,7 +573,7 @@ public class PlayerActivity extends Activity {
         if (w == 0 || hgt == 0 || stack.getScaleX() != 1f) return;
         List<View> src = new ArrayList<>();
         src.add(water); src.add(ambient);
-        if (lv.getVisibility() == View.VISIBLE) src.add(lv);
+        if (lvBox.getVisibility() == View.VISIBLE) src.add(lv);
         if (queuePane.getVisibility() == View.VISIBLE) src.add(qList);
         if (commentsPane.getVisibility() == View.VISIBLE) src.add(cv);
         int[] loc = new int[2];
@@ -871,7 +877,7 @@ public class PlayerActivity extends Activity {
         boolean l = !fs && !inPip && !c && !q;
         commentsPane.setVisibility(c ? View.VISIBLE : View.GONE);
         queuePane.setVisibility(q ? View.VISIBLE : View.GONE);
-        lv.setVisibility(l ? View.VISIBLE : View.GONE);
+        lvBox.setVisibility(l ? View.VISIBLE : View.GONE);
     }
 
     private void refreshQueue() {

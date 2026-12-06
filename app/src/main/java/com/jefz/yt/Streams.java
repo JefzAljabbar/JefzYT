@@ -42,11 +42,39 @@ final class Streams {
         new Thread(() -> { try { info(url); } catch (Throwable ignored) { } }).start();
     }
 
+    /** Resolusi menurut label YouTube (sisi pendek): video vertikal/Shorts 1080x1920 = 1080p, bukan 1920. */
+    static int res(VideoStream s) {
+        try {
+            String r = s.getResolution();
+            if (r != null) {
+                int n = 0, i = 0;
+                while (i < r.length() && Character.isDigit(r.charAt(i))) n = n * 10 + (r.charAt(i++) - '0');
+                if (n > 0) return n;
+            }
+        } catch (Throwable ignored) { }
+        int w = s.getWidth(), h = s.getHeight();
+        return (w > 0 && h > w) ? w : h;
+    }
+
     static TreeSet<Integer> heights(StreamInfo si) {
         TreeSet<Integer> hs = new TreeSet<>(Collections.reverseOrder());
-        for (VideoStream s : si.getVideoOnlyStreams()) if (s.getHeight() <= 1080) hs.add(s.getHeight());
-        if (hs.isEmpty()) for (VideoStream s : si.getVideoStreams()) hs.add(s.getHeight());
+        for (VideoStream s : si.getVideoOnlyStreams()) if (res(s) <= 1080) hs.add(res(s));
+        if (hs.isEmpty()) for (VideoStream s : si.getVideoStreams()) hs.add(res(s));
         return hs;
+    }
+
+    /** Auto untuk Shorts: kualitas tertinggi yang muat di jaringan, minimal 480p, maksimal 1080p. */
+    static int autoShortsHeight(Context c, StreamInfo si) {
+        long bps = DefaultBandwidthMeter.getSingletonInstance(c).getBitrateEstimate();
+        TreeSet<Integer> hs = heights(si);   // urut dari tinggi ke rendah
+        int low = 0;
+        for (int h : hs) {
+            if (h < 480 || h > 1080) continue;
+            if (bps > 0 && need(h) * 1.4 <= bps) return h;
+            low = h;                           // yang terendah (>= 480) sampai sekarang
+        }
+        if (bps <= 0) { for (int h : hs) if (h >= 480 && h <= 720) return h; }   // belum terukur: 720/480
+        return low > 0 ? low : 360;
     }
 
     private static long need(int h) {   // perkiraan bit/detik yang dibutuhkan
@@ -72,14 +100,14 @@ final class Streams {
         // kualitas rendah: pakai stream gabungan (1 permintaan, tidak di-throttle) -> langsung main
         if (maxH <= 360 && !si.getVideoStreams().isEmpty()) {
             VideoStream m = null;
-            for (VideoStream x : si.getVideoStreams()) if (m == null || x.getHeight() > m.getHeight()) m = x;
+            for (VideoStream x : si.getVideoStreams()) if (m == null || res(x) > res(m)) m = x;
             return f.createMediaSource(MediaItem.fromUri(Uri.parse(m.getContent())));
         }
         VideoStream v = null;
         for (VideoStream s : si.getVideoOnlyStreams()) {
-            if (s.getHeight() > maxH) continue;
-            if (v == null || s.getHeight() > v.getHeight()
-                    || (s.getHeight() == v.getHeight() && s.getFormat() == MediaFormat.MPEG_4 && v.getFormat() != MediaFormat.MPEG_4)) v = s;
+            if (res(s) > maxH) continue;
+            if (v == null || res(s) > res(v)
+                    || (res(s) == res(v) && s.getFormat() == MediaFormat.MPEG_4 && v.getFormat() != MediaFormat.MPEG_4)) v = s;
         }
         AudioStream a = null;
         for (AudioStream s : si.getAudioStreams()) {

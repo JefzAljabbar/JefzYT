@@ -152,7 +152,7 @@ public class ShortsActivity extends Activity {
         pg[1].root.setTranslationY(2000);
 
         ImageView back = icon(R.drawable.ic_back, true);
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> leave(-1));
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.TOP | Gravity.START);
         bp.setMargins(dp(12), dp(34), 0, 0);
         root.addView(back, bp);
@@ -188,6 +188,11 @@ public class ShortsActivity extends Activity {
 
         setupTouch();
         setContentView(root);
+        // transisi masuk digerakkan sendiri (tidak bergantung animasi jendela sistem): meluncur dari kanan/kiri
+        final boolean fromRight = getIntent().getBooleanExtra("fromRight", true);
+        final int sw = getResources().getDisplayMetrics().widthPixels;
+        root.setTranslationX(fromRight ? sw : -sw);
+        root.post(() -> root.animate().translationX(0f).setDuration(260).setInterpolator(new DecelerateInterpolator()).start());
         h.postDelayed(tick, 250);
         loadMore();
     }
@@ -286,11 +291,27 @@ public class ShortsActivity extends Activity {
         });
     }
 
-    private void leave(int tab) {
-        setResult(RESULT_OK, new Intent().putExtra("tab", tab));
-        finish();
-        overridePendingTransition(tab == 0 ? R.anim.slide_in_left : R.anim.slide_in_right, tab == 0 ? R.anim.slide_out_right : R.anim.slide_out_left);
+    /** Callback ke MainActivity supaya tab di belakang sudah berganti selagi Shorts meluncur keluar. */
+    interface LeaveListener { void onLeave(int tab); }
+    static LeaveListener onLeave;
+    private boolean leaving;
+
+    /** tab: 0 = Home (keluar ke kanan), 2 = Subscriptions (keluar ke kiri), -1 = kembali (ke kanan). */
+    private void leave(final int tab) {
+        if (leaving) return;
+        leaving = true;
+        pl[cur].pause();
+        if (tab >= 0 && onLeave != null) onLeave.onLeave(tab);
+        final int sw = getResources().getDisplayMetrics().widthPixels;
+        root.animate().translationX(tab == 2 ? -sw : sw).setDuration(220).setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    if (tab >= 0) setResult(RESULT_OK, new Intent().putExtra("tab", tab));
+                    finish();
+                    overridePendingTransition(0, 0);
+                }).start();
     }
+
+    @Override public void onBackPressed() { leave(-1); }
 
     private void startDrag(float dy) {
         int dir = dy < 0 ? 1 : -1;
@@ -362,7 +383,7 @@ public class ShortsActivity extends Activity {
                     String av = Streams.avatar(si);
                     if (av != null) Glide.with(this).load(av).transform(new CircleCrop()).into(pg[pi].avatar);
                     infos[pi] = si;
-                    pl[pi].setMediaSource(Streams.build(si, shortsH()));
+                    pl[pi].setMediaSource(Streams.build(si, shortsH(si)));
                     pl[pi].prepare();
                     pl[pi].setPlayWhenReady(pi == cur && !dragging);
                     updSpinner();
@@ -447,11 +468,11 @@ public class ShortsActivity extends Activity {
         preloadNext();
     }
 
-    /** Tinggi video: Auto = 360 (stream gabungan, langsung main); manual = pilihan tersimpan. */
-    private int shortsH() {
+    /** Tinggi video: Auto = menyesuaikan jaringan (480-1080p); manual = pilihan tersimpan. */
+    private int shortsH(StreamInfo si) {
         String q = Store.shortsQuality(this);
-        if (q.equals("auto")) return 360;
-        try { return Integer.parseInt(q); } catch (Exception e) { return 360; }
+        if (q.equals("auto")) return Streams.autoShortsHeight(this, si);
+        try { return Integer.parseInt(q); } catch (Exception e) { return Streams.autoShortsHeight(this, si); }
     }
 
     private void pickQuality() {
@@ -466,7 +487,7 @@ public class ShortsActivity extends Activity {
             Store.setShortsQuality(this, vals.get(i));
             qBtn.setText(i == 0 ? "Auto" : labels.get(i));
             long pos = pl[cur].getCurrentPosition();
-            pl[cur].setMediaSource(Streams.build(si, shortsH()), pos);
+            pl[cur].setMediaSource(Streams.build(si, shortsH(si)), pos);
             pl[cur].prepare(); pl[cur].setPlayWhenReady(true);
             preloadNext();
         });

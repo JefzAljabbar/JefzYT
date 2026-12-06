@@ -56,19 +56,20 @@ public final class Cards {
                 .transition(DrawableTransitionOptions.withCrossFade(500)).into(iv);
     }
 
-    /** Lapisan di belakang thumbnail supaya Mix/playlist berbeda dari video biasa. */
-    static void layers(Activity a, FrameLayout tf, float d, int padDp) {
-        int pad = Math.round(padDp * d);
-        tf.setPadding(0, pad, 0, 0);
-        int[] cols = {0x33FFFFFF, 0x66FFFFFF};
+    /** Efek tumpukan (seperti folder): dua lapisan menyembul di atas thumbnail Mix/playlist. Tinggi tambahan = 2 * stepDp. */
+    static void layers(Activity a, FrameLayout tf, float d, int stepDp) {
+        int step = Math.round(stepDp * d);
+        tf.setPadding(0, step * 2, 0, 0);
+        int[] fill = {0x44FFFFFF, 0x77FFFFFF};
+        float[] inset = {2.5f, 1.25f};
         for (int i = 0; i < 2; i++) {
             View v = new View(a);
             GradientDrawable g = new GradientDrawable();
-            g.setColor(cols[i]); g.setCornerRadius(8 * d);
+            g.setColor(fill[i]); g.setStroke(Math.max(1, Math.round(d)), 0x99FFFFFF); g.setCornerRadius(8 * d);
             v.setBackground(g);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, Math.round(padDp * d * 1.2f), Gravity.TOP);
-            int m = Math.round((padDp * (i == 0 ? 1.6f : 0.8f)) * d);
-            lp.setMargins(m, i == 0 ? 0 : pad / 2, m, 0);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, step * 3, Gravity.TOP);
+            int m = Math.round(inset[i] * step);
+            lp.setMargins(m, i * step, m, 0);
             tf.addView(v, lp);
         }
     }
@@ -95,7 +96,7 @@ public final class Cards {
         c.setPadding(p, p, p, p);
         FrameLayout tf = new FrameLayout(a);
         boolean isP = it.type.equals("p");
-        if (isP) layers(a, tf, d, 12);
+        if (isP) layers(a, tf, d, 6);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
@@ -104,7 +105,7 @@ public final class Cards {
                     .transition(DrawableTransitionOptions.withCrossFade(250)).into(iv);
         if (isP) {
             TextView mb = new TextView(a);
-            mb.setText("Mix / Playlist"); mb.setTextColor(JTheme.text()); mb.setTextSize(11);
+            mb.setText(it.meta.isEmpty() ? "Mix / Playlist" : "Mix • " + it.meta); mb.setTextColor(JTheme.text()); mb.setTextSize(11);
             mb.setPadding(Math.round(7 * d), Math.round(2 * d), Math.round(7 * d), Math.round(2 * d));
             GradientDrawable g2 = new GradientDrawable();
             g2.setColor(0xCC000000); g2.setCornerRadius(6 * d);
@@ -113,7 +114,7 @@ public final class Cards {
             mp.setMargins(0, 0, Math.round(8 * d), Math.round(8 * d));
             tf.addView(mb, mp);
         }
-        if (!it.dur.isEmpty()) {
+        if (!it.dur.isEmpty() && !isP) {   // untuk Mix/playlist 'dur' berisi id video, jangan ditampilkan
             TextView b = new TextView(a);
             b.setText(it.dur); b.setTextColor(JTheme.text()); b.setTextSize(11);
             b.setPadding(Math.round(6 * d), Math.round(2 * d), Math.round(6 * d), Math.round(2 * d));
@@ -163,7 +164,7 @@ public final class Cards {
         }
         FrameLayout tf = new FrameLayout(a);
         boolean isP = it.type.equals("p");
-        if (isP) layers(a, tf, d, 7);
+        if (isP) layers(a, tf, d, 4);
         ImageView iv = new ImageView(a);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
@@ -181,7 +182,7 @@ public final class Cards {
             bp.setMargins(0, 0, p / 2, p / 2);
             tf.addView(b, bp);
         }
-        r.addView(tf, new LinearLayout.LayoutParams(Math.round(160 * d), Math.round(90 * d) + (isP ? Math.round(7 * d) : 0)));
+        r.addView(tf, new LinearLayout.LayoutParams(Math.round(160 * d), Math.round(90 * d) + (isP ? Math.round(8 * d) : 0)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(p + 2, 0, 0, 0);

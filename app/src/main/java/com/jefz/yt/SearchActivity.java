@@ -14,10 +14,14 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 
 import okhttp3.Request;
 import okhttp3.Response;
@@ -25,6 +29,7 @@ import okhttp3.Response;
 /** Pencarian: riwayat + saran saat mengetik (seperti YouTube), lalu hasil dengan scroll tanpa batas. */
 public class SearchActivity extends Activity {
     private final List<String> sugg = new ArrayList<>();
+    private final Set<String> hist = new HashSet<>();   // saran yang berasal dari riwayat (akun Google / lokal)
     private BaseAdapter sa;
     private ListView sl;
     private FeedList fl;
@@ -54,7 +59,7 @@ public class SearchActivity extends Activity {
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
         q = new EditText(this);
-        q.setHint("Search JefzYT"); q.setHintTextColor(0xAAFFFFFF); q.setTextColor(JTheme.text());
+        q.setHint("Search JefzYT"); q.setHintTextColor(JTheme.sub()); q.setTextColor(JTheme.text());
         q.setBackground(null); q.setSingleLine(true); q.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         bar.addView(q, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView clear = new ImageView(this);
@@ -75,6 +80,10 @@ public class SearchActivity extends Activity {
                 TextView t = new TextView(SearchActivity.this);
                 t.setText(sugg.get(i)); t.setTextColor(JTheme.text()); t.setTextSize(16);
                 t.setPadding(p, Math.round(14 * d), p, Math.round(14 * d));
+                t.setCompoundDrawablePadding(Math.round(16 * d));
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setCompoundDrawablesWithIntrinsicBounds(hist.contains(sugg.get(i)) ? R.drawable.ic_history : R.drawable.ic_search, 0, 0, 0);
+                t.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(JTheme.sub()));
                 return t;
             }
         };
@@ -114,27 +123,72 @@ public class SearchActivity extends Activity {
     private void showSuggest() {
         sl.setVisibility(View.VISIBLE); fl.sr.setVisibility(View.GONE);
         final String s = q.getText().toString().trim();
-        sugg.clear();
-        for (String x : Store.searches(this)) if (s.isEmpty() || x.toLowerCase().contains(s.toLowerCase())) sugg.add(x);
-        sa.notifyDataSetChanged();
+        final String low = s.toLowerCase();
+        final List<String> local = new ArrayList<>();
+        for (String x : Store.searches(this)) if (s.isEmpty() || x.toLowerCase().contains(low)) local.add(x);
+        applySuggest(new ArrayList<String>(), local, new ArrayList<String>(), s.isEmpty());
         if (pending != null) h.removeCallbacks(pending);
-        if (s.isEmpty()) return;
+        final boolean in = Auth.loggedIn(this);
+        if (s.isEmpty() && !in) return;
         pending = () -> new Thread(() -> {
-            try {
-                Request r = new Request.Builder().url("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=id&q="
-                        + URLEncoder.encode(s, "UTF-8")).header("User-Agent", Net.UA).build();
-                try (Response res = Net.CLIENT.newCall(r).execute()) {
-                    JSONArray arr = new JSONArray(res.body().string()).getJSONArray(1);
-                    final List<String> n = new ArrayList<>();
-                    for (int i = 0; i < arr.length(); i++) n.add(arr.getString(i));
-                    runOnUiThread(() -> {
-                        if (!q.getText().toString().trim().equals(s)) return;
-                        for (String x : n) if (!sugg.contains(x)) sugg.add(x);
-                        sa.notifyDataSetChanged();
-                    });
-                }
-            } catch (Throwable ignored) { }
+            final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
+            if (in) {   // riwayat & saran dari akun Google (YouTube)
+                try { collect(new JSONObject(Auth.raw(this, "search/get_search_suggestions", new JSONObject().put("input", s), false)), acct); }
+                catch (Throwable ignored) { }
+            }
+            if (!s.isEmpty()) {   // saran umum Google
+                try {
+                    Request r = new Request.Builder().url("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=id&q="
+                            + URLEncoder.encode(s, "UTF-8")).header("User-Agent", Net.UA).build();
+                    try (Response res = Net.CLIENT.newCall(r).execute()) {
+                        JSONArray arr = new JSONArray(res.body().string()).getJSONArray(1);
+                        for (int i = 0; i < arr.length(); i++) pub.add(arr.getString(i));
+                    }
+                } catch (Throwable ignored) { }
+            }
+            runOnUiThread(() -> {
+                if (!q.getText().toString().trim().equals(s)) return;
+                applySuggest(acct, local, pub, s.isEmpty());
+            });
         }).start();
-        h.postDelayed(pending, 120);
+        h.postDelayed(pending, s.isEmpty() ? 0 : 120);
+    }
+
+    /** Susun daftar: akun Google dulu, lalu riwayat lokal, lalu saran umum (tanpa duplikat). */
+    private void applySuggest(List<String> acct, List<String> local, List<String> pub, boolean emptyQuery) {
+        sugg.clear(); hist.clear();
+        Set<String> seen = new HashSet<>();
+        for (String x : acct) if (seen.add(x.toLowerCase())) { sugg.add(x); if (emptyQuery) hist.add(x); }
+        for (String x : local) if (seen.add(x.toLowerCase())) { sugg.add(x); hist.add(x); }
+        for (String x : pub) if (seen.add(x.toLowerCase())) sugg.add(x);
+        sa.notifyDataSetChanged();
+    }
+
+    /** Ambil teks semua searchSuggestionRenderer dari balasan InnerTube. */
+    private static void collect(Object o, List<String> out) {
+        if (o instanceof JSONObject) {
+            JSONObject j = (JSONObject) o;
+            JSONObject r = j.optJSONObject("searchSuggestionRenderer");
+            if (r != null) {
+                JSONObject sg = r.optJSONObject("suggestion");
+                if (sg != null) {
+                    String t = sg.optString("simpleText");
+                    if (t.isEmpty()) {
+                        JSONArray runs = sg.optJSONArray("runs");
+                        StringBuilder sb = new StringBuilder();
+                        if (runs != null) for (int i = 0; i < runs.length(); i++) sb.append(runs.optJSONObject(i).optString("text"));
+                        t = sb.toString();
+                    }
+                    t = t.trim();
+                    if (!t.isEmpty()) out.add(t);
+                }
+                return;
+            }
+            Iterator<String> k = j.keys();
+            while (k.hasNext()) collect(j.opt(k.next()), out);
+        } else if (o instanceof JSONArray) {
+            JSONArray a = (JSONArray) o;
+            for (int i = 0; i < a.length(); i++) collect(a.opt(i), out);
+        }
     }
 }
