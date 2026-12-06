@@ -2,7 +2,10 @@ package com.jefz.yt;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.PorterDuff;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -32,10 +35,13 @@ import java.util.*;
 public class ShortsActivity extends Activity {
     /** Satu halaman Short. */
     private final class Page {
-        FrameLayout root; PlayerView pv; ImageView thumb, avatar; TextView chan, title; PlayerControls.TimeBar bar;
+        FrameLayout root; PlayerView pv; ImageView thumb, avatar, band; TextView chan, title; PlayerControls.TimeBar bar;
         int bound = -1;
+        boolean rendered;      // frame pertama sudah tampil
+        Bitmap tbmp, bandBmp;  // cadangan bitmap tekstur video & hasil blur
     }
 
+    private static final int BAND_DP = 280;
     private final List<Video> list = new ArrayList<>();
     private final ExoPlayer[] pl = new ExoPlayer[2];
     private final Page[] pg = new Page[2];
@@ -70,18 +76,17 @@ public class ShortsActivity extends Activity {
         final Page p = new Page();
         p.root = new FrameLayout(this);
         p.root.setBackgroundColor(0xFF000000);
-        p.pv = new PlayerView(this);
-        p.pv.setUseController(false);
-        p.pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);   // bawaan: layar penuh
-        p.pv.setShutterBackgroundColor(0xFF000000);
+        p.pv = (PlayerView) getLayoutInflater().inflate(R.layout.shorts_player, null);
+        p.pv.setResizeMode(fill ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);   // bawaan: layar penuh
         p.root.addView(p.pv, new FrameLayout.LayoutParams(-1, -1));
         p.thumb = new ImageView(this);
         p.thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         p.root.addView(p.thumb, new FrameLayout.LayoutParams(-1, -1));
 
-        View shade = new View(this);   // gradasi gelap di bawah supaya teks terbaca
-        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xBB000000, 0x00000000}));
-        p.root.addView(shade, new FrameLayout.LayoutParams(-1, dp(260), Gravity.BOTTOM));
+        // bagian bawah: blur dari video sendiri (memudar ke atas), bukan video tajam yang tembus pandang
+        p.band = new ImageView(this);
+        p.band.setScaleType(ImageView.ScaleType.FIT_XY);
+        p.root.addView(p.band, new FrameLayout.LayoutParams(-1, dp(BAND_DP), Gravity.BOTTOM));
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
@@ -145,11 +150,12 @@ public class ShortsActivity extends Activity {
             pl[i].setRepeatMode(Player.REPEAT_MODE_ONE);
             pg[i].pv.setPlayer(pl[i]);
             pl[i].addListener(new Player.Listener() {
-                @Override public void onRenderedFirstFrame() { pg[pi].thumb.animate().alpha(0f).setDuration(120).start(); }
+                @Override public void onRenderedFirstFrame() { pg[pi].rendered = true; pg[pi].thumb.animate().alpha(0f).setDuration(120).start(); }
                 @Override public void onPlaybackStateChanged(int s) { updSpinner(); }
             });
         }
-        pg[1].root.setTranslationY(2000);
+        root.post(() -> { if (idx < 0 || cur == 0) pg[1].root.setTranslationY(root.getHeight() + 50); });   // halaman cadangan di luar layar (aman untuk layar tinggi)
+        pg[1].root.setTranslationY(5000);
 
         ImageView back = icon(R.drawable.ic_back, true);
         back.setOnClickListener(v -> leave(-1));
@@ -201,6 +207,7 @@ public class ShortsActivity extends Activity {
             if (r != null) h.postDelayed(r, 120);
         });
         h.postDelayed(tick, 250);
+        h.postDelayed(bandTick, 150);
         loadMore();
     }
 
@@ -212,6 +219,65 @@ public class ShortsActivity extends Activity {
             h.postDelayed(this, 250);
         }
     };
+
+    private final Runnable bandTick = new Runnable() {
+        @Override public void run() {
+            try { for (int i = 0; i < 2; i++) if (pg[i].bound >= 0) updBand(pg[i]); } catch (Throwable ignored) { }
+            h.postDelayed(this, 130);
+        }
+    };
+
+    /** Blur bagian bawah halaman dari frame video (atau thumbnail sebelum frame pertama), gelap & memudar ke atas. */
+    private void updBand(Page p) {
+        int w = p.root.getWidth(), H = p.root.getHeight(), bandH = dp(BAND_DP);
+        if (w <= 0 || H <= 0) return;
+        final int S = 8;
+        int bw = Math.max(2, w / S), bh = Math.max(2, bandH / S);
+        float sx = bw / (float) w, sy = bh / (float) bandH;
+        Bitmap bmp = (p.bandBmp != null && p.bandBmp.getWidth() == bw && p.bandBmp.getHeight() == bh) ? p.bandBmp : Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+        p.bandBmp = bmp;
+        Canvas c = new Canvas(bmp);
+        c.drawColor(0xFF000000);
+        int top = H - bandH;
+        // thumbnail (selalu sebagai dasar)
+        int sc = c.save();
+        c.scale(sx, sy); c.translate(0, -top);
+        try { p.thumb.draw(c); } catch (Throwable ignored) { }
+        c.restoreToCount(sc);
+        // frame video di atasnya
+        if (p.rendered && p.pv.getVideoSurfaceView() instanceof TextureView) {
+            TextureView tv = (TextureView) p.pv.getVideoSurfaceView();
+            if (tv.isAvailable() && tv.getWidth() > 0) {
+                int tw = Math.max(2, Math.round(tv.getWidth() * sx)), th = Math.max(2, Math.round(tv.getHeight() * sy));
+                if (p.tbmp == null || p.tbmp.getWidth() != tw || p.tbmp.getHeight() != th) p.tbmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+                tv.getBitmap(p.tbmp);
+                int[] a = new int[2], b = new int[2];
+                tv.getLocationInWindow(a); p.root.getLocationInWindow(b);
+                float dx = (a[0] - b[0]) * sx, dy = (a[1] - b[1] - top) * sy;
+                c.drawBitmap(p.tbmp, null, new RectF(dx, dy, dx + tv.getWidth() * sx, dy + tv.getHeight() * sy), null);
+            }
+        }
+        Blur.blurInPlace(bmp, 2);
+        // gelapkan + pudar ke atas (tanpa tepi solid)
+        int[] px = new int[bw * bh];
+        bmp.getPixels(px, 0, bw, 0, 0, bw, bh);
+        for (int y = 0; y < bh; y++) {
+            float t = Math.min(1f, y / (bh * 0.55f));
+            float f = t * t * (3 - 2 * t);
+            int al = (int) (255 * f);
+            for (int x = 0; x < bw; x++) {
+                int q = px[y * bw + x];
+                int r = (int) (((q >> 16) & 255) * 0.5f), g = (int) (((q >> 8) & 255) * 0.5f), bl = (int) ((q & 255) * 0.5f);
+                px[y * bw + x] = (al << 24) | (r << 16) | (g << 8) | bl;
+            }
+        }
+        Bitmap out = p.band.getTag() instanceof Bitmap && ((Bitmap) p.band.getTag()).getWidth() == bw && ((Bitmap) p.band.getTag()).getHeight() == bh
+                ? (Bitmap) p.band.getTag() : Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+        out.setPixels(px, 0, bw, 0, 0, bw, bh);
+        p.band.setTag(out);
+        p.band.setImageBitmap(null);
+        p.band.setImageBitmap(out);
+    }
 
     private void updSpinner() {
         ExoPlayer p = pl[cur];
@@ -384,11 +450,12 @@ public class ShortsActivity extends Activity {
         Video v = list.get(i);
         Page p = pg[pi];
         p.bound = i;
+        p.rendered = false;
         p.title.setText(v.title); p.chan.setText(v.channel);
         p.avatar.setImageDrawable(null);
         pl[pi].setPlayWhenReady(false); pl[pi].stop(); pl[pi].clearMediaItems();
         p.thumb.animate().cancel(); p.thumb.setAlpha(1f);
-        Glide.with(this).load(v.thumb).centerCrop().into(p.thumb);
+        Glide.with(this).load(v.thumb).disallowHardwareConfig().centerCrop().into(p.thumb);
     }
 
     private void prepare(final int pi, final int i) {

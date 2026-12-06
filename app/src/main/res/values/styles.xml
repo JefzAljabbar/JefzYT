@@ -14,5 +14,5 @@
     <style name="ShortsTheme" parent="PlayerTheme" />
     <color name="bg">#050505</color>
     <color name="red">#FF0033</color>
-    <color name="icon_bg">#FF0033</color>
+    <color name="icon_bg">#FF000000</color>
 </resources>

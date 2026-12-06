@@ -51,6 +51,15 @@ final class Blur {
         return bmp;
     }
 
+    /** Kaburkan bitmap kecil di tempat (box blur dua kali). */
+    static void blurInPlace(Bitmap bmp, int r) {
+        int bw = bmp.getWidth(), bh = bmp.getHeight();
+        int[] a = new int[bw * bh], b = new int[bw * bh];
+        bmp.getPixels(a, 0, bw, 0, 0, bw, bh);
+        for (int i = 0; i < 2; i++) { pass(a, b, bw, bh, r, true); pass(b, a, bw, bh, r, false); }
+        bmp.setPixels(a, 0, bw, 0, 0, bw, bh);
+    }
+
     static void render(List<View> srcs, int top, int h, int w, ImageView target) {
         if (w <= 0 || h <= 0) return;
         target.setImageBitmap(bitmap(srcs, top, h, w, false));

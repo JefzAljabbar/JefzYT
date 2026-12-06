@@ -4,12 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Kotak play putih membulat -->
+    <!-- Tiga segitiga play (fast-forward) outline: putih-cyan, cyan, biru -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,38 h40 a8,8 0 0 1 8,8 v16 a8,8 0 0 1 -8,8 h-40 a8,8 0 0 1 -8,-8 v-16 a8,8 0 0 1 8,-8 z" />
-    <!-- Segitiga play merah -->
+        android:fillColor="#000000"
+        android:strokeColor="#E6FFFF"
+        android:strokeWidth="2.3"
+        android:strokeLineJoin="round"
+        android:pathData="M32.67,43.79 Q29.93,41.78 29.93,45.18 L29.93,62.91 Q29.93,66.31 32.66,64.29 L43.86,56.02 Q46.59,54.00 43.85,51.99 Z" />
     <path
-        android:fillColor="#FF0033"
-        android:pathData="M48,45 L64,54 L48,63 Z" />
+        android:fillColor="#000000"
+        android:strokeColor="#00C8FF"
+        android:strokeWidth="2.3"
+        android:strokeLineJoin="round"
+        android:pathData="M45.57,40.62 Q42.89,38.54 42.89,41.94 L42.89,65.69 Q42.89,69.09 45.60,67.04 L60.09,56.05 Q62.80,54.00 60.11,51.91 Z" />
+    <path
+        android:fillColor="#000000"
+        android:strokeColor="#3B82F6"
+        android:strokeWidth="2.3"
+        android:strokeLineJoin="round"
+        android:pathData="M58.53,38.77 Q55.85,36.69 55.85,40.09 L55.85,68.01 Q55.85,71.41 58.53,69.31 L75.40,56.10 Q78.07,54.00 75.39,51.91 Z" />
 </vector>

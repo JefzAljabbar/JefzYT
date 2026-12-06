@@ -277,10 +277,28 @@ public class MainActivity extends Activity {
     private void loadHome() {
         ambTop = ""; ambBot = "";
         String c = CHIPS[chip];
-        if (chip == 0) home.load(Auth.loggedIn(this) ? FeedList.browse(this, "FEwhat_to_watch", null) : FeedList.search(this, "trending", null), "home:" + Auth.loggedIn(this));
+        if (chip == 0) home.load(Auth.loggedIn(this) ? homeLoader() : FeedList.search(this, "trending", null), "home:" + Auth.loggedIn(this));
         else if (c.equals("Mix")) home.load(FeedList.search(this, "mix", "EgIQAw=="));
         else if (c.equals("Live")) home.load(FeedList.search(this, "live", "EgJAAQ=="));
         else home.load(FeedList.search(this, c.toLowerCase(), null));
+    }
+
+    private String homeEp = "browse";
+
+    /** Beranda akun Google. Baru login: cookie bisa belum siap sehingga browse kosong, jadi coba lagi, lalu cadangan pencarian. */
+    private FeedList.Loader homeLoader() {
+        return tk -> {
+            if (tk != null) return Auth.page(this, homeEp, new org.json.JSONObject().put("continuation", tk));
+            homeEp = "browse";
+            Auth.Page p = null;
+            for (int i = 0; i < 3; i++) {
+                try { p = Auth.browse(this, "FEwhat_to_watch"); } catch (Throwable e) { p = null; }
+                if (p != null && !p.items.isEmpty()) return p;
+                try { Thread.sleep(900); } catch (InterruptedException ignored) { }
+            }
+            homeEp = "search";   // tetap tampilkan video walau beranda akun kosong
+            return Auth.page(this, "search", new org.json.JSONObject().put("query", "trending"));
+        };
     }
 
     // ---------------- mini player ----------------
