@@ -311,8 +311,7 @@ public class MainActivity extends Activity {
         mini.setBackground(mg);
         mini.setPadding(dp(6), dp(6), dp(6), dp(6));
         mini.setVisibility(View.GONE);
-        miniPv = new PlayerView(this);
-        miniPv.setUseController(false);
+        miniPv = (PlayerView) getLayoutInflater().inflate(R.layout.player_texture, null);
         mini.addView(miniPv, new LinearLayout.LayoutParams(dp(96), dp(54)));
         miniTitle = new TextView(this);
         miniTitle.setTextColor(JTheme.text()); miniTitle.setTextSize(13); miniTitle.setMaxLines(2);
@@ -380,8 +379,7 @@ public class MainActivity extends Activity {
         expDim = new View(this);
         expDim.setBackgroundColor(JTheme.bg());
         expand.addView(expDim, new FrameLayout.LayoutParams(-1, -1));
-        expPv = new PlayerView(this);
-        expPv.setUseController(false);
+        expPv = (PlayerView) getLayoutInflater().inflate(R.layout.player_texture, null);
         expand.addView(expPv, new FrameLayout.LayoutParams(-2, -2));
         stack.addView(expand, new FrameLayout.LayoutParams(-1, -1));
     }

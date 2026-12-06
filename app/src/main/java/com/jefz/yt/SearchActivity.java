@@ -135,12 +135,12 @@ public class SearchActivity extends Activity {
         applySuggest(new ArrayList<String>(), local, new ArrayList<String>(), s.isEmpty());
         if (pending != null) h.removeCallbacks(pending);
         final boolean in = Auth.loggedIn(this);
-        note.setVisibility(s.isEmpty() && !in ? View.VISIBLE : View.GONE);
-        if (s.isEmpty() && !in) { note.setText("Login untuk menampilkan riwayat pencarian akun Google"); return; }
+        note.setVisibility(View.GONE);
+        if (s.isEmpty()) return;
         pending = () -> new Thread(() -> {
             final List<String> acct = new ArrayList<>(), pub = new ArrayList<>();
             final StringBuilder err = new StringBuilder();
-            if (in) {   // riwayat & saran dari akun Google: endpoint kotak cari youtube.com, lalu InnerTube sebagai cadangan
+            if (in && !s.isEmpty()) {   // saran personal akun saat mengetik (kotak kosong: hanya riwayat lokal, riwayat akun Google tidak bisa diambil)
                 try { acct.addAll(Auth.accountSuggest(this, s)); }
                 catch (Throwable e) { err.append(e.getMessage()); }
             }
@@ -157,8 +157,7 @@ public class SearchActivity extends Activity {
             runOnUiThread(() -> {
                 if (!q.getText().toString().trim().equals(s)) return;
                 applySuggest(acct, local, pub, s.isEmpty());
-                if (s.isEmpty() && in && acct.isEmpty()) { note.setText("Riwayat pencarian akun Google tidak tersedia" + (err.length() > 0 ? " (" + err + ")" : "")); note.setVisibility(View.VISIBLE); }
-                else note.setVisibility(View.GONE);
+                note.setVisibility(View.GONE);
             });
         }).start();
         h.postDelayed(pending, s.isEmpty() ? 0 : 120);

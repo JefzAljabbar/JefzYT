@@ -152,9 +152,7 @@ public class PlayerActivity extends Activity {
         stack.setClipChildren(false);
 
         // ---- video + kontrol ----
-        pv = new PlayerView(this);
-        pv.setUseController(false);
-        pv.setShutterBackgroundColor(0xFF000000);
+        pv = (PlayerView) getLayoutInflater().inflate(R.layout.player_texture, null);
         pv.setPlayer(player);
         box = new FrameLayout(this);
         box.setBackgroundColor(0xFF000000);
@@ -1046,6 +1044,12 @@ public class PlayerActivity extends Activity {
         inPip = in;
         ctl.setVisibility(in ? View.GONE : View.VISIBLE);
         updatePanes();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // pasang ulang pemutar ke tampilan video (pulang dari mini player / layar lain): cegah gambar diam
+        if (pv != null && player != null) { pv.setPlayer(null); pv.setPlayer(player); }
     }
 
     @Override protected void onDestroy() {
