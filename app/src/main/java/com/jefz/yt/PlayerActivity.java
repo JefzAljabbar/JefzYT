@@ -1046,15 +1046,42 @@ public class PlayerActivity extends Activity {
         updatePanes();
     }
 
+    private volatile long lastFrameMs, lastFixMs;
+    private final androidx.media3.exoplayer.video.VideoFrameMetadataListener frameL =
+            (pt, rt, fmt, mf) -> lastFrameMs = android.os.SystemClock.elapsedRealtime();
+    private final Runnable watchdog = new Runnable() {
+        @Override public void run() {
+            long now = android.os.SystemClock.elapsedRealtime();
+            // suara jalan tapi tidak ada frame baru > 2 dtk: pasang ulang tampilan & flush dekoder
+            if (player != null && player.isPlaying() && player.getVideoFormat() != null && stack.getScaleX() == 1f
+                    && now - lastFrameMs > 2000 && now - lastFixMs > 4000) {
+                lastFixMs = now;
+                pv.setPlayer(null); pv.setPlayer(player);
+                player.seekTo(player.getCurrentPosition());
+            }
+            h.postDelayed(this, 1000);
+        }
+    };
+
     @Override protected void onResume() {
         super.onResume();
+        lastFrameMs = android.os.SystemClock.elapsedRealtime();
+        player.setVideoFrameMetadataListener(frameL);
+        h.removeCallbacks(watchdog); h.postDelayed(watchdog, 1500);
         // pasang ulang pemutar ke tampilan video (pulang dari mini player / layar lain): cegah gambar diam
         if (pv != null && player != null) { pv.setPlayer(null); pv.setPlayer(player); }
+    }
+
+    @Override protected void onPause() {
+        h.removeCallbacks(watchdog);   // di latar / layar mati tidak ada frame: jangan dianggap beku
+        super.onPause();
     }
 
     @Override protected void onDestroy() {
         PlayerHolder.handler = null;
         h.removeCallbacks(pageTick);
+        h.removeCallbacks(watchdog);
+        player.clearVideoFrameMetadataListener(frameL);
         player.removeListener(ended);
         pv.setPlayer(null);
         super.onDestroy();   // pemutar tetap jalan di latar / mini player

@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
     private final LinearLayout[] tabs = new LinearLayout[4];
     private float d;
     private int statusH, navInset, tab = 0, chip = 0, lastFirst, lastTop;
-    private boolean navShown = true, wasLoggedIn, subsLoaded;
+    private boolean navShown = true, wasLoggedIn, subsLoaded, resumed;
     private String ambTop = "", ambBot = "";
 
     private final Player.Listener miniListener = new Player.Listener() {
@@ -476,7 +476,8 @@ public class MainActivity extends Activity {
         if (show) {
             miniTitle.setText(PlayerHolder.title);
             miniPlay.setImageResource(PlayerHolder.player.getPlayWhenReady() ? R.drawable.ic_pause : R.drawable.ic_play);
-            miniPv.setPlayer(PlayerHolder.player);
+            // hanya saat Main tampil di depan; kalau tidak (mis. endExpand saat PlayerActivity sudah terbuka), jangan rebut layar video dari pemutar utama
+            if (resumed) miniPv.setPlayer(PlayerHolder.player); else miniPv.setPlayer(null);
         } else miniPv.setPlayer(null);
         layoutBars();
     }
@@ -1026,6 +1027,7 @@ public class MainActivity extends Activity {
     // ---------------- siklus hidup ----------------
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         boolean in = Auth.loggedIn(this);
         if (in != wasLoggedIn) { wasLoggedIn = in; subsLoaded = false; loadHome(); if (tab == 2 || tab == 3) selectTab(tab, false); }
         if (PlayerHolder.player != null) PlayerHolder.player.addListener(miniListener);
@@ -1037,6 +1039,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        resumed = false;
         if (PlayerHolder.player != null) PlayerHolder.player.removeListener(miniListener);
         miniPv.setPlayer(null);
         stack.removeCallbacks(refresher);
