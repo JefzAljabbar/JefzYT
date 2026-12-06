@@ -6,7 +6,14 @@ import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import androidx.media3.common.C;
+import androidx.media3.exoplayer.ExoPlayer;
 
 import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.Player;
@@ -21,6 +28,38 @@ public class PlaybackService extends Service {
     private static final String CH = "play";
     private static final int ID = 7;
     private PlayerNotificationManager nm;
+    private MediaSession ms;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Player.Listener ml = new Player.Listener() {
+        @Override public void onIsPlayingChanged(boolean b) { syncSession(); }
+        @Override public void onPlaybackStateChanged(int st) { syncSession(); }
+        @Override public void onPositionDiscontinuity(Player.PositionInfo o, Player.PositionInfo n, int r) { syncSession(); }
+        @Override public void onMediaItemTransition(androidx.media3.common.MediaItem m, int r) { syncSession(); }
+        @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters pp) { syncSession(); }
+    };
+    private final Runnable tick = new Runnable() {
+        @Override public void run() { syncSession(); h.postDelayed(this, 1000); }
+    };
+
+    /** Sesi media: membuat notifikasi menampilkan slider waktu (bisa digeser) + posisi/durasi. */
+    private void syncSession() {
+        if (ms == null) return;
+        ExoPlayer p = PlayerHolder.player;
+        if (p == null) return;
+        long du = p.getDuration() == C.TIME_UNSET ? -1 : p.getDuration();
+        long pos = Math.max(0, p.getCurrentPosition());
+        MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, PlayerHolder.title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, PlayerHolder.channel);
+        if (du > 0) mb.putLong(MediaMetadata.METADATA_KEY_DURATION, du);
+        ms.setMetadata(mb.build());
+        int st = p.getPlaybackState() == Player.STATE_BUFFERING ? PlaybackState.STATE_BUFFERING
+                : (p.getPlayWhenReady() && p.getPlaybackState() != Player.STATE_ENDED ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED);
+        ms.setPlaybackState(new PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO
+                        | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                .setState(st, pos, st == PlaybackState.STATE_PLAYING ? p.getPlaybackParameters().speed : 0f).build());
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -54,6 +93,19 @@ public class PlaybackService extends Service {
                     stopForeground(true); stopSelf();
                 }
             }).build();
+        ms = new MediaSession(this, "JefzYT");
+        ms.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { if (PlayerHolder.player != null) PlayerHolder.player.play(); }
+            @Override public void onPause() { if (PlayerHolder.player != null) PlayerHolder.player.pause(); }
+            @Override public void onSeekTo(long pos) { if (PlayerHolder.player != null) { PlayerHolder.player.seekTo(pos); syncSession(); } }
+            @Override public void onSkipToNext() { PlayerHolder.skip(PlaybackService.this, 1); }
+            @Override public void onSkipToPrevious() { PlayerHolder.skip(PlaybackService.this, -1); }
+        });
+        ms.setActive(true);
+        nm.setMediaSessionToken(android.support.v4.media.session.MediaSessionCompat.Token.fromToken(ms.getSessionToken()));
+        nm.setUseChronometer(true);   // Android lama: info waktu berjalan di notifikasi
+        PlayerHolder.get(this).addListener(ml);
+        h.post(tick);
         nm.setSmallIcon(android.R.drawable.ic_media_play);
         nm.setUseStopAction(true);
         nm.setUseNextAction(true);
@@ -84,6 +136,12 @@ public class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
-    @Override public void onDestroy() { if (nm != null) nm.setPlayer(null); super.onDestroy(); }
+    @Override public void onDestroy() {
+        h.removeCallbacksAndMessages(null);
+        if (PlayerHolder.player != null) PlayerHolder.player.removeListener(ml);
+        if (nm != null) nm.setPlayer(null);
+        if (ms != null) { ms.setActive(false); ms.release(); ms = null; }
+        super.onDestroy();
+    }
     @Override public IBinder onBind(Intent i) { return null; }
 }

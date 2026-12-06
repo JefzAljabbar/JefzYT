@@ -73,7 +73,7 @@ public final class Auth {
     public static Page page(Context c, String endpoint, JSONObject extra) throws Exception {
         String s = raw(c, endpoint, extra, false);
         List<Video> out = new ArrayList<>();
-        String[] st = new String[4];   // 0 token, 1 judul channel, 2 avatar, 3 jumlah subscriber
+        String[] st = new String[5];   // 4 = token dari continuationItemRenderer (utama); 0 token, 1 judul channel, 2 avatar, 3 jumlah subscriber
         walk(new JSONObject(s), out, new HashSet<>(), st);
         return new Page(out, st[0], st[1], st[2], st[3]);
     }
@@ -224,8 +224,16 @@ public final class Auth {
                 JSONObject sc = j.optJSONObject("subscriberCountText");
                 if (sc != null) st[3] = txt(sc);
             }
+            // token "muat lebih banyak" yang asli ada di continuationItemRenderer; token lain (chip filter, dsb.) diabaikan,
+            // kalau tidak scroll beranda bisa berhenti / loncat ke feed lain
+            JSONObject cir = j.optJSONObject("continuationItemRenderer");
+            if (cir != null) {
+                JSONObject ct = findKey(cir, "continuationCommand");
+                if (ct != null && !ct.optString("token").isEmpty()) { st[0] = ct.optString("token"); st[4] = "1"; }
+                return;
+            }
             JSONObject cc = j.optJSONObject("continuationCommand");
-            if (cc != null && !cc.optString("token").isEmpty()) st[0] = cc.optString("token");
+            if (cc != null && !cc.optString("token").isEmpty() && st[4] == null) st[0] = cc.optString("token");
             Iterator<String> k = j.keys();
             while (k.hasNext()) walk(j.opt(k.next()), out, seen, st);
         } else if (o instanceof JSONArray) {
@@ -258,17 +266,24 @@ public final class Auth {
     /** Saran/riwayat pencarian personal dari akun Google (endpoint yang dipakai kotak cari youtube.com). */
     public static List<String> accountSuggest(Context c, String q) throws Exception {
         String ck = cookie(c);
-        Request r = new Request.Builder()
-                .url("https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q="
-                        + java.net.URLEncoder.encode(q, "UTF-8"))
-                .header("User-Agent", Net.UA).header("Origin", "https://www.youtube.com").header("Referer", "https://www.youtube.com/")
-                .header("Cookie", ck).header("Authorization", sapisidHash(ck))
-                .header("X-Origin", "https://www.youtube.com").header("X-Goog-AuthUser", "0").build();
-        String body;
-        try (Response res = Net.CLIENT.newCall(r).execute()) {
-            if (!res.isSuccessful()) throw new IOException("HTTP " + res.code());
-            body = res.body().string();
+        String[] variants = {
+            "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_rn=64&gs_ri=youtube&ds=yt&cp=0&gs_id=3&xhr=t&xssi=t&q=",
+            "https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q=",
+            "https://clients1.google.com/complete/search?client=youtube&hl=id&gl=ID&gs_ri=youtube&ds=yt&q="
+        };
+        String body = null, lastErr = "";
+        for (String base : variants) {
+            Request.Builder rb = new Request.Builder().url(base + java.net.URLEncoder.encode(q, "UTF-8"))
+                    .header("User-Agent", Net.UA).header("Origin", "https://www.youtube.com").header("Referer", "https://www.youtube.com/")
+                    .header("Cookie", ck).header("Authorization", sapisidHash(ck))
+                    .header("X-Origin", "https://www.youtube.com").header("X-Goog-AuthUser", "0");
+            try (Response res = Net.CLIENT.newCall(rb.build()).execute()) {
+                if (!res.isSuccessful()) { lastErr = "HTTP " + res.code(); continue; }
+                body = res.body().string();
+                break;
+            } catch (IOException e) { lastErr = String.valueOf(e.getMessage()); }
         }
+        if (body == null) throw new IOException(lastErr);
         int a = body.indexOf('['), b = body.lastIndexOf(']');
         if (a < 0 || b <= a) throw new IOException("format tak dikenal");
         JSONArray top = new JSONArray(body.substring(a, b + 1));
@@ -314,7 +329,7 @@ public final class Auth {
                 JSONObject el = cont.optJSONObject(i);
                 if (el == null) continue;
                 List<Video> one = new ArrayList<>();
-                walk(el, one, new HashSet<>(), new String[4]);
+                walk(el, one, new HashSet<>(), new String[5]);
                 if (one.isEmpty()) continue;
                 JSONObject r = findKey(el, "playlistPanelVideoRenderer");
                 if (r != null && r.optBoolean("selected")) sel = out.size();

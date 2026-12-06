@@ -143,10 +143,6 @@ public class SearchActivity extends Activity {
             if (in) {   // riwayat & saran dari akun Google: endpoint kotak cari youtube.com, lalu InnerTube sebagai cadangan
                 try { acct.addAll(Auth.accountSuggest(this, s)); }
                 catch (Throwable e) { err.append(e.getMessage()); }
-                if (acct.isEmpty()) {
-                    try { collect(new JSONObject(Auth.raw(this, "search/get_search_suggestions", new JSONObject().put("input", s), false)), acct); }
-                    catch (Throwable e) { if (err.length() == 0) err.append(e.getMessage()); }
-                }
             }
             if (!s.isEmpty()) {   // saran umum Google
                 try {
