@@ -111,8 +111,8 @@ public class ListActivity extends Activity {
                 final String pid = id;
                 if (pid.startsWith("RD")) {
                     fl.load(tk -> {
-                        Object[] q = Auth.playlistQueue(this, pid, null);
-                        @SuppressWarnings("unchecked") List<Video> vs = (List<Video>) q[0];
+                        Object[] pq = Auth.playlistQueue(this, pid, null);
+                        @SuppressWarnings("unchecked") List<Video> vs = (List<Video>) pq[0];
                         return Auth.pageOf(vs, null);
                     });
                 } else fl.load(FeedList.browse(this, "VL" + pid, null), "pl:" + pid);

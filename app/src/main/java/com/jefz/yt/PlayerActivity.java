@@ -92,7 +92,7 @@ public class PlayerActivity extends Activity {
         }
 
         @Override public void onPlaybackStateChanged(int st) {
-            if (st != Player.STATE_ENDED || !Prefs.on(PlayerActivity.this, "autoplay")) return;
+            if (st != Player.STATE_ENDED || !AppPrefs.on(PlayerActivity.this, "autoplay")) return;
             List<Video> q = PlayerHolder.queue;
             if (q != null && PlayerHolder.qIndex + 1 < q.size()) { PlayerHolder.qIndex++; open(q.get(PlayerHolder.qIndex).url()); }
             else if (q != null && loopQueue && !q.isEmpty()) { PlayerHolder.qIndex = 0; open(q.get(0).url()); }
@@ -417,9 +417,9 @@ public class PlayerActivity extends Activity {
     // ================= gestur =================
     private void setupGestures() {
         final ScaleGestureDetector sgd = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScale(ScaleGestureDetector s) { if (!Prefs.on(PlayerActivity.this, "pinch_zoom")) return false; scaling = true; return true; }
+            @Override public boolean onScale(ScaleGestureDetector s) { if (!AppPrefs.on(PlayerActivity.this, "pinch_zoom")) return false; scaling = true; return true; }
             @Override public void onScaleEnd(ScaleGestureDetector s) {
-                if (!Prefs.on(PlayerActivity.this, "pinch_zoom")) return;
+                if (!AppPrefs.on(PlayerActivity.this, "pinch_zoom")) return;
                 float f = s.getScaleFactor();
                 if (f > 1.05f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM); hud("Fill screen"); }
                 else if (f < 0.95f) { pv.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT); hud("Fit screen"); }
@@ -429,7 +429,7 @@ public class PlayerActivity extends Activity {
             @Override public boolean onDown(MotionEvent e) { totalDy = 0; volAcc = -1; return true; }
             @Override public boolean onSingleTapUp(MotionEvent e) { ctl.toggle(); return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
-                if (!Prefs.on(PlayerActivity.this, "double_tap")) return false;
+                if (!AppPrefs.on(PlayerActivity.this, "double_tap")) return false;
                 consumeUp = true; ctl.hide();
                 boolean right = e.getX() > box.getWidth() / 2f;
                 long np = player.getCurrentPosition() + (right ? 10000 : -10000);
@@ -440,7 +440,7 @@ public class PlayerActivity extends Activity {
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) {
-                if (scaling || dragging || !Prefs.on(PlayerActivity.this, "hold_2x")) return;
+                if (scaling || dragging || !AppPrefs.on(PlayerActivity.this, "hold_2x")) return;
                 longPress = true;
                 player.setPlaybackParameters(new PlaybackParameters(2f));
                 hud("⏩ 2x");
@@ -608,7 +608,7 @@ public class PlayerActivity extends Activity {
 
     private void minimizeNow() {
         if (fs) { setFs(false); return; }
-        if (!Prefs.on(this, "mini_player")) { player.pause(); finishQuiet(); return; }
+        if (!AppPrefs.on(this, "mini_player")) { player.pause(); finishQuiet(); return; }
         computeGeo();
         animateP(0f, 1f, 220, this::finishQuiet);
     }
@@ -679,7 +679,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void startSvc() {
-        if (!Prefs.on(this, "bg_play")) return;
+        if (!AppPrefs.on(this, "bg_play")) return;
         Intent s = new Intent(this, PlaybackService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
     }
@@ -994,7 +994,7 @@ public class PlayerActivity extends Activity {
     @Override protected void onUserLeaveHint() {
         if (Build.VERSION.SDK_INT >= 26 && player != null && player.isPlaying())
             enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build());
-        else if (player != null && !Prefs.on(this, "bg_play")) player.pause();
+        else if (player != null && !AppPrefs.on(this, "bg_play")) player.pause();
     }
 
     @Override public void onPictureInPictureModeChanged(boolean in, Configuration c) {

@@ -440,7 +440,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshMini() {
-        boolean show = Prefs.on(this, "mini_player") && PlayerHolder.active();
+        boolean show = AppPrefs.on(this, "mini_player") && PlayerHolder.active();
         mini.setVisibility(show ? View.VISIBLE : View.GONE);
         bgMini.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) {
@@ -638,7 +638,7 @@ public class MainActivity extends Activity {
         int a = ev.getActionMasked();
         if (a == android.view.MotionEvent.ACTION_DOWN) {
             swX = ev.getRawX(); swY = ev.getRawY(); swiping = false; swipeNb = -1;
-            swipeOk = Prefs.on(this, "swipe_tabs") && !expOn && !inHScroll(getWindow().getDecorView(), (int) swX, (int) swY);
+            swipeOk = AppPrefs.on(this, "swipe_tabs") && !expOn && !inHScroll(getWindow().getDecorView(), (int) swX, (int) swY);
         } else if (swipeOk && !swiping && a == android.view.MotionEvent.ACTION_MOVE) {
             float dx = ev.getRawX() - swX, dy = ev.getRawY() - swY;
             if (Math.abs(dx) > dp(24) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
@@ -943,7 +943,7 @@ public class MainActivity extends Activity {
         boolean in = Auth.loggedIn(this);
         if (in != wasLoggedIn) { wasLoggedIn = in; subsLoaded = false; loadHome(); if (tab == 2 || tab == 3) selectTab(tab, false); }
         if (PlayerHolder.player != null) PlayerHolder.player.addListener(miniListener);
-        Blur.enabled = Prefs.on(this, "blur");
+        Blur.enabled = AppPrefs.on(this, "blur");
         refreshMini();
         publishMini();
         stack.removeCallbacks(refresher); stack.postDelayed(refresher, 400);

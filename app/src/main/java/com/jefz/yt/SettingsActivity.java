@@ -32,7 +32,7 @@ public class SettingsActivity extends Activity {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(p, 0, p, p);
-        for (final String[] it : Prefs.ALL) {
+        for (final String[] it : AppPrefs.ALL) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(p + 4, p, p, p);
@@ -41,8 +41,8 @@ public class SettingsActivity extends Activity {
             l.setText(it[1]); l.setTextColor(0xFFFFFFFF); l.setTextSize(15);
             row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
             Switch sw = new Switch(this);
-            sw.setChecked(Prefs.on(this, it[0]));
-            sw.setOnCheckedChangeListener((v, on) -> Prefs.set(this, it[0], on));
+            sw.setChecked(AppPrefs.on(this, it[0]));
+            sw.setOnCheckedChangeListener((v, on) -> AppPrefs.set(this, it[0], on));
             row.addView(sw);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = p / 2;

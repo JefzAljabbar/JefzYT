@@ -238,7 +238,7 @@ public class ShortsActivity extends Activity {
                 return true;
             }
             @Override public boolean onDoubleTap(MotionEvent e) {
-                if (!Prefs.on(ShortsActivity.this, "double_tap")) return false;
+                if (!AppPrefs.on(ShortsActivity.this, "double_tap")) return false;
                 consumed = true;
                 boolean right = e.getX() > root.getWidth() / 2f;
                 ExoPlayer p = pl[cur];
@@ -249,7 +249,7 @@ public class ShortsActivity extends Activity {
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) {
-                if (!Prefs.on(ShortsActivity.this, "hold_2x")) return;
+                if (!AppPrefs.on(ShortsActivity.this, "hold_2x")) return;
                 hold = true;
                 pl[cur].setPlaybackParameters(new PlaybackParameters(2f));
                 hud("⏩ 2x");
@@ -376,7 +376,7 @@ public class ShortsActivity extends Activity {
     private void preloadNext() {
         int o = 1 - cur, ni = idx + 1;
         pg[o].root.setTranslationY(root.getHeight() + 50);
-        if (ni >= list.size() || !Prefs.on(this, "shorts_prefetch")) { pg[o].bound = -1; return; }
+        if (ni >= list.size() || !AppPrefs.on(this, "shorts_prefetch")) { pg[o].bound = -1; return; }
         bindPage(o, ni);
         prepare(o, ni);
     }
