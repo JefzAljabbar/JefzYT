@@ -18,6 +18,23 @@ public final class Auth {
 
     private static SharedPreferences sp(Context c) { return c.getSharedPreferences("auth", Context.MODE_PRIVATE); }
     public static String cookie(Context c) { return sp(c).getString("cookie", ""); }
+    /**
+     * Catat pencarian ke riwayat akun Google dengan meniru kunjungan browser ke halaman hasil
+     * (server mencatat saat melayani halaman itu). Isi halaman tidak dibaca/diunduh (hemat kuota).
+     */
+    public static void recordSearch(Context c, String q) {
+        if (!loggedIn(c) || q == null || q.trim().isEmpty()) return;
+        new Thread(() -> {
+            try {
+                Request r = new Request.Builder()
+                        .url("https://www.youtube.com/results?hl=id&search_query=" + java.net.URLEncoder.encode(q, "UTF-8"))
+                        .header("User-Agent", Net.UA).header("Cookie", cookie(c))
+                        .header("Referer", "https://www.youtube.com/").build();
+                try (Response res = Net.CLIENT.newCall(r).execute()) { /* header saja */ }
+            } catch (Throwable ignored) { }
+        }).start();
+    }
+
     public static boolean loggedIn(Context c) { return cookie(c).contains("APISID"); }
     public static void save(Context c, String ck) { sp(c).edit().putString("cookie", ck).apply(); }
     public static void logout(Context c) {

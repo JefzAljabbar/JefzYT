@@ -149,6 +149,7 @@ final class FeedList {
     /** Pencarian: InnerTube dulu, cadangan NewPipeExtractor. */
     static Loader search(final Activity a, final String q, final String params) {
         return mk(a, "search", () -> {
+            Auth.recordSearch(a, q);
             try {
                 JSONObject ex = new JSONObject().put("query", q);
                 if (params != null) ex.put("params", params);

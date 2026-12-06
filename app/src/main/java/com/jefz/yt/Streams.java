@@ -29,7 +29,21 @@ final class Streams {
             Object[] e = IC.get(url);
             if (e != null && System.currentTimeMillis() - (Long) e[0] < 600_000) return (StreamInfo) e[1];
         }
-        StreamInfo si = StreamInfo.getInfo(url);
+        StreamInfo si = null;
+        Exception last = null;
+        // Bot-check bisa muncul sesekali karena IP keluar Worker berganti-ganti: ulangi dengan koneksi baru.
+        for (int i = 0; i < 3 && si == null; i++) {
+            try {
+                si = StreamInfo.getInfo(url);
+            } catch (Exception e) {
+                last = e;
+                String m = String.valueOf(e);
+                if (!(m.contains("SignInConfirmNotBot") || m.contains("not a bot") || m.contains("LOGIN_REQUIRED"))) throw e;
+                Net.CLIENT.connectionPool().evictAll();
+                Thread.sleep(500L * (i + 1));
+            }
+        }
+        if (si == null) throw last;
         synchronized (IC) {
             IC.put(url, new Object[]{System.currentTimeMillis(), si});
             while (IC.size() > 16) IC.remove(IC.keySet().iterator().next());
