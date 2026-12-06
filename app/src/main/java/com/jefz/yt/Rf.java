@@ -17,7 +17,7 @@ final class Rf {
     static String text(Object o) {
         if (o == null) return "";
         if (o instanceof CharSequence) return o.toString();
-        for (String m : new String[]{"getContent", "getText"}) {
+        for (String m : new String[]{"getContent", "content", "getText", "text"}) {
             try { Object r = o.getClass().getMethod(m).invoke(o); if (r instanceof CharSequence) return r.toString(); }
             catch (Exception ignored) { }
         }

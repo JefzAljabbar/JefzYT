@@ -58,6 +58,8 @@ public class PlayerActivity extends Activity {
     private boolean fs, inPip, consumeUp, longPress, descOpen, dragging, scaling, liked, disliked, subscribed;
     private int playerH, gen;
     private WaterView water;
+    private float tgtX, tgtY, sMini = 0.27f, dragP;
+    private int fromY = -1;
     private LinearLayout queuePane;
     private ListView qList;
     private BaseAdapter qAdapter;
@@ -131,6 +133,8 @@ public class PlayerActivity extends Activity {
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setFitsSystemWindows(true);
+        col.setClipChildren(false);
+        stack.setClipChildren(false);
 
         // ---- video + kontrol ----
         pv = new PlayerView(this);
@@ -349,11 +353,15 @@ public class PlayerActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) setFs(true);
         handle(getIntent());
-        final int fromY = getIntent().getIntExtra("fromY", -1);
-        if (b == null) stack.post(() -> {
-            stack.setTranslationY(fromY >= 0 ? fromY : stack.getHeight());
-            stack.animate().translationY(0).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-        });
+        fromY = getIntent().getIntExtra("fromY", -1);
+        if (b == null) {   // dibuka dari mini player: video membesar dari posisi mini
+            stack.setVisibility(View.INVISIBLE);
+            stack.post(() -> {
+                if (box.getWidth() > 0) { computeGeo(); applyP(1f); }
+                stack.setVisibility(View.VISIBLE);
+                if (box.getWidth() > 0) animateP(1f, 0f, 240, null);
+            });
+        }
     }
 
     private TextView likeP, disP;
@@ -407,7 +415,7 @@ public class PlayerActivity extends Activity {
             if (a == MotionEvent.ACTION_DOWN) {
                 downRawX = e.getRawX(); downRawY = e.getRawY(); lastY = downRawY; lastT = e.getEventTime(); vy = 0; dragging = false;
             }
-            // seret ke bawah -> mini player. Pakai koordinat LAYAR (raw) supaya tidak bergetar saat view ikut bergerak.
+            // tarik ke bawah: video mengecil & bergeser ke posisi mini player (pakai koordinat layar supaya tidak bergetar)
             if (a == MotionEvent.ACTION_MOVE) {
                 float dyRaw = e.getRawY() - downRawY, dxRaw = e.getRawX() - downRawX;
                 long now = e.getEventTime();
@@ -417,29 +425,21 @@ public class PlayerActivity extends Activity {
                     dragging = true; dragBase = dyRaw;
                     MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL);
                     gd.onTouchEvent(c); c.recycle();
+                    computeGeo();
                     stack.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                 }
                 if (dragging) {
                     float ty = Math.max(0f, dyRaw - dragBase);
-                    stack.setTranslationY(ty);
-                    float al = 1f - Math.min(0.75f, ty / Math.max(1, stack.getHeight()) * 1.6f);   // latar jadi transparan, video tetap solid
-                    water.setAlpha(al); ambient.setAlpha(0.85f * al);
+                    dragP = tgtY > 1f ? Math.min(1f, ty / tgtY) : 0f;
+                    applyP(dragP);
                     return true;
                 }
             }
             if (dragging) {
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                     dragging = false;
-                    float ty = stack.getTranslationY();
-                    if (ty > stack.getHeight() * 0.25f || vy > 1500f) {
-                        stack.animate().translationY(stack.getHeight()).setDuration(160)
-                                .setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(this::finishQuiet).start();
-                    } else {
-                        stack.animate().translationY(0).setDuration(160)
-                                .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                                .withEndAction(() -> stack.setLayerType(View.LAYER_TYPE_NONE, null)).start();
-                        water.animate().alpha(1f).setDuration(160).start(); ambient.animate().alpha(0.85f).setDuration(160).start();
-                    }
+                    if (dragP > 0.35f || vy > 1500f) animateP(dragP, 1f, 180, this::finishQuiet);
+                    else animateP(dragP, 0f, 170, null);
                 }
                 return true;
             }
@@ -451,6 +451,45 @@ public class PlayerActivity extends Activity {
             }
             return true;
         });
+    }
+
+    // ---- transisi video <-> mini player: video mengecil/membesar ke posisi mini ----
+    private void computeGeo() {
+        int[] loc = new int[2];
+        box.getLocationOnScreen(loc);
+        float bl = loc[0] - box.getTranslationX(), bt = loc[1] - box.getTranslationY();
+        android.graphics.Point real = new android.graphics.Point();
+        getWindowManager().getDefaultDisplay().getRealSize(real);
+        int navInset = Math.max(0, real.y - getResources().getDisplayMetrics().heightPixels);
+        int miniTop = fromY >= 0 ? fromY : real.y - (dp(58) + navInset + dp(6)) - dp(66);
+        sMini = dp(96) / (float) Math.max(1, box.getWidth());
+        tgtX = dp(14) - bl;
+        tgtY = miniTop + dp(6) - bt;
+    }
+
+    private void applyP(float p) {
+        float s = 1f - p * (1f - sMini);
+        box.setPivotX(0f); box.setPivotY(0f);
+        box.setScaleX(s); box.setScaleY(s);
+        box.setTranslationX(p * tgtX); box.setTranslationY(p * tgtY);
+        float fade = Math.max(0f, 1f - p * 1.6f);
+        lv.setAlpha(fade); commentsPane.setAlpha(fade); queuePane.setAlpha(fade);
+        ctl.setAlpha(Math.max(0f, 1f - p * 4f));
+        water.setAlpha(1f - p); ambient.setAlpha(0.85f * (1f - p));
+    }
+
+    private void animateP(float from, float to, long dur, final Runnable end) {
+        stack.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        android.animation.ValueAnimator an = android.animation.ValueAnimator.ofFloat(from, to);
+        an.setDuration(dur);
+        an.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        an.addUpdateListener(x -> applyP((float) x.getAnimatedValue()));
+        an.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (end != null) end.run(); else stack.setLayerType(View.LAYER_TYPE_NONE, null);
+            }
+        });
+        an.start();
     }
 
     private void hud(String t) {
@@ -480,7 +519,8 @@ public class PlayerActivity extends Activity {
 
     private void minimizeNow() {
         if (fs) { setFs(false); return; }
-        stack.animate().translationY(stack.getHeight()).setDuration(160).withEndAction(this::finishQuiet).start();
+        computeGeo();
+        animateP(0f, 1f, 220, this::finishQuiet);
     }
 
     private void finishQuiet() { finish(); overridePendingTransition(0, 0); }

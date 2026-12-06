@@ -636,10 +636,7 @@ public class MainActivity extends Activity {
         final LinearLayout pRow = new LinearLayout(this);
         youBox.addView(section("Playlists", v -> needLoginThen(() -> ListActivity.start(this, "Playlists", "browse", "FEplaylist_aggregation"))));
         youBox.addView(hrow(pRow));
-        pRow.addView(squareCard(R.drawable.ic_history, "Watch later", "Private", v -> needLoginThen(() -> ListActivity.start(this, "Watch later", "browse", "VLWL"))));
-        spacer(pRow);
-        pRow.addView(squareCard(R.drawable.ic_like, "Liked videos", "Private", v -> needLoginThen(() -> ListActivity.start(this, "Liked videos", "browse", "VLLL"))));
-        spacer(pRow);
+        addStaticPlaylists(pRow, false, false);
 
         final java.util.List<Video> local = Store.list(this, "history");
         if (!in) for (int i = 0; i < Math.min(12, local.size()); i++) { hRow.addView(hcard(local.get(i), local, i, false)); spacer(hRow); }
@@ -677,7 +674,7 @@ public class MainActivity extends Activity {
             try {
                 final Auth.Page pl = Auth.browse(this, "FEplaylist_aggregation");
                 Cache.put(this, "browse:FEplaylist_aggregation", pl);
-                runOnUiThread(() -> { while (pRow.getChildCount() > 4) pRow.removeViewAt(4); fillPlaylists(pRow, pl); });
+                runOnUiThread(() -> fillPlaylists(pRow, pl));
             } catch (Throwable ignored) { }
         }).start();
     }
@@ -688,7 +685,23 @@ public class MainActivity extends Activity {
         for (int i = 0; i < Math.min(12, l.size()); i++) { row.addView(hcard(l.get(i), l, i, false)); spacer(row); }
     }
 
+    private void addStaticPlaylists(LinearLayout row, boolean hasWL, boolean hasLL) {
+        if (!hasWL) {
+            row.addView(squareCard(R.drawable.ic_history, "Watch later", "Private", v -> needLoginThen(() -> ListActivity.start(this, "Watch later", "browse", "VLWL"))));
+            spacer(row);
+        }
+        if (!hasLL) {
+            row.addView(squareCard(R.drawable.ic_like, "Liked videos", "Private", v -> needLoginThen(() -> ListActivity.start(this, "Liked videos", "browse", "VLLL"))));
+            spacer(row);
+        }
+    }
+
+    /** Isi baris playlist: Watch later / Liked videos dari YouTube dipakai bila ada, kalau tidak pakai kartu bawaan. */
     private void fillPlaylists(LinearLayout row, Auth.Page pl) {
+        row.removeAllViews();
+        boolean wl = false, ll = false;
+        for (Video v : pl.items) { if (v.id.equals("WL")) wl = true; if (v.id.equals("LL")) ll = true; }
+        addStaticPlaylists(row, wl, ll);
         for (Video v : pl.items) if (v.type.equals("p")) { row.addView(hcard(v, null, -1, true)); spacer(row); }
     }
 
