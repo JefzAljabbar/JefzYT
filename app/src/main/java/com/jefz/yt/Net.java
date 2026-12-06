@@ -30,7 +30,7 @@ public final class Net extends Downloader {
     private static OkHttpClient build() {
         okhttp3.Dispatcher dp = new okhttp3.Dispatcher();
         dp.setMaxRequests(64); dp.setMaxRequestsPerHost(16);
-        return new OkHttpClient.Builder().proxySelector(TrojanProxy.SELECTOR).dispatcher(dp)
+        return new OkHttpClient.Builder().dispatcher(dp)
                 .connectionPool(new okhttp3.ConnectionPool(12, 5, java.util.concurrent.TimeUnit.MINUTES))
                 .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build();
@@ -53,19 +53,36 @@ public final class Net extends Downloader {
         }
         String url = r.url();
         boolean yt = url.contains("youtube.com") || url.contains("youtubei.googleapis.com");
+        okhttp3.Request base;
+        okhttp3.Request signed = null;
         if (ctx != null && yt && Auth.loggedIn(ctx)) {
             // pakai sesi login supaya tidak diblokir "Sign in to confirm you're not a bot"
+            // dan agar pencarian/tontonan masuk riwayat akun Google
             String ck = Auth.cookie(ctx);
             b.header("Cookie", ck);
-            // tanda tangan login hanya untuk endpoint player (di endpoint lain membuat YouTube membalas HTML)
-            if (url.contains("youtube.com/youtubei/v1/player")) {
-                b.header("X-Goog-AuthUser", "0").header("X-Origin", "https://www.youtube.com");
-                try { b.header("Authorization", Auth.sapisidHash(ck)); } catch (Exception ignored) { }
+            base = b.build();
+            // tanda tangan login untuk endpoint player & search (youtube.com maupun youtubei.googleapis.com)
+            if (url.contains("/youtubei/v1/player") || url.contains("/youtubei/v1/search")) {
+                try {
+                    okhttp3.Request.Builder sb = base.newBuilder()
+                            .header("X-Goog-AuthUser", "0").header("X-Origin", "https://www.youtube.com")
+                            .header("Authorization", Auth.sapisidHash(ck));
+                    if (url.contains("youtube.com/")) sb.header("Origin", "https://www.youtube.com");
+                    signed = sb.build();
+                } catch (Exception ignored) { }
             }
+        } else {
+            base = b.build();
         }
-        okhttp3.Response res = CLIENT.newCall(b.build()).execute();
-        if (res.code() == 429) { res.close(); throw new ReCaptchaException("captcha", r.url()); }
+        okhttp3.Response res = CLIENT.newCall(signed != null ? signed : base).execute();
         String text = res.body() != null ? res.body().string() : "";
+        // Kalau permintaan bertanda tangan ditolak / dibalas HTML, ulangi tanpa tanda tangan (perilaku lama).
+        if (signed != null && ((res.code() >= 400 && res.code() != 429) || text.trim().startsWith("<"))) {
+            res.close();
+            res = CLIENT.newCall(base).execute();
+            text = res.body() != null ? res.body().string() : "";
+        }
+        if (res.code() == 429) { res.close(); throw new ReCaptchaException("captcha", r.url()); }
         return new Response(res.code(), res.message(), res.headers().toMultimap(), text, res.request().url().toString());
     }
 
