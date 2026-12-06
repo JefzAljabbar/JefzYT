@@ -1,18 +1,17 @@
 package com.jefz.yt;
 
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
+import android.graphics.*;
 import android.view.View;
 import android.widget.ImageView;
 
 import java.util.List;
 
-/** Blur "kaca" sungguhan: menggambar isi di belakang bar ke bitmap kecil, dikaburkan, lalu dipasang sebagai latar bar. */
+/** Blur "kaca": isi di belakang bar digambar ke bitmap kecil lalu dikaburkan. */
 final class Blur {
     private Blur() { }
 
-    static void render(List<View> srcs, int top, int h, int w, ImageView target) {
-        if (w <= 0 || h <= 0) return;
+    /** Bitmap blur untuk wilayah layar [top, top+h). fade=true: gelap + memudar ke transparan di bawah (tanpa tepi solid). */
+    static Bitmap bitmap(List<View> srcs, int top, int h, int w, boolean fade) {
         final int S = 6;
         int bw = Math.max(2, w / S), bh = Math.max(2, h / S);
         Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
@@ -30,8 +29,25 @@ final class Blur {
         int[] a = new int[bw * bh], b = new int[bw * bh];
         bmp.getPixels(a, 0, bw, 0, 0, bw, bh);
         for (int i = 0; i < 2; i++) { pass(a, b, bw, bh, 2, true); pass(b, a, bw, bh, 2, false); }
+        if (fade) {
+            for (int y = 0; y < bh; y++) {
+                float t = bh <= 1 ? 0 : y / (float) (bh - 1);
+                float f = t < 0.45f ? 1f : Math.max(0f, 1f - (t - 0.45f) / 0.55f);
+                f = f * f * (3 - 2 * f);   // halus
+                for (int x = 0; x < bw; x++) {
+                    int p = a[y * bw + x];
+                    int r = (int) (((p >> 16) & 255) * 0.45f), g = (int) (((p >> 8) & 255) * 0.45f), bl = (int) ((p & 255) * 0.45f);
+                    a[y * bw + x] = ((int) (255 * f) << 24) | (r << 16) | (g << 8) | bl;
+                }
+            }
+        }
         bmp.setPixels(a, 0, bw, 0, 0, bw, bh);
-        target.setImageBitmap(bmp);
+        return bmp;
+    }
+
+    static void render(List<View> srcs, int top, int h, int w, ImageView target) {
+        if (w <= 0 || h <= 0) return;
+        target.setImageBitmap(bitmap(srcs, top, h, w, false));
     }
 
     private static void pass(int[] src, int[] dst, int w, int h, int r, boolean horiz) {
@@ -49,5 +65,52 @@ final class Blur {
                 if (horiz) dst[line * w + i] = o; else dst[i * w + line] = o;
             }
         }
+    }
+
+    /** Hasil blur satu bar (dipakai bersama oleh semua bubble di dalamnya). */
+    static final class Src {
+        Bitmap bmp; int top, w, h;
+        void set(Bitmap b, int t, int ww, int hh) { bmp = b; top = t; w = ww; h = hh; }
+    }
+
+    /** Latar bubble: menampilkan bagian blur yang tepat di belakang view-nya, dipotong bentuk bubble. */
+    static final class Glass extends android.graphics.drawable.Drawable {
+        private final View v; private final Src s; private final float r; private final int tint;
+        private final Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(), sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rf = new RectF();
+        private final Rect src = new Rect();
+        private final int[] loc = new int[2];
+
+        Glass(View view, Src source, float radius, int tintColor, int strokeColor, float strokeW) {
+            v = view; s = source; r = radius; tint = tintColor;
+            tp.setColor(tintColor);
+            sp.setStyle(Paint.Style.STROKE); sp.setColor(strokeColor); sp.setStrokeWidth(Math.max(1f, strokeW));
+        }
+
+        @Override public void draw(Canvas c) {
+            Rect b = getBounds();
+            rf.set(b.left + 0.5f, b.top + 0.5f, b.right - 0.5f, b.bottom - 0.5f);
+            path.reset(); path.addRoundRect(rf, r, r, Path.Direction.CW);
+            c.save();
+            c.clipPath(path);
+            Bitmap bm = s.bmp;
+            if (bm != null && s.w > 0 && s.h > 0) {
+                v.getLocationInWindow(loc);
+                float sx = bm.getWidth() / (float) s.w, sy = bm.getHeight() / (float) s.h;
+                int l = Math.max(0, (int) (loc[0] * sx)), t = Math.max(0, (int) ((loc[1] - s.top) * sy));
+                int rr = Math.min(bm.getWidth(), Math.max(l + 1, (int) ((loc[0] + b.width()) * sx)));
+                int bb = Math.min(bm.getHeight(), Math.max(t + 1, (int) ((loc[1] - s.top + b.height()) * sy)));
+                if (t < bm.getHeight() && l < bm.getWidth()) { src.set(l, t, rr, bb); c.drawBitmap(bm, src, b, bp); }
+            }
+            c.drawRect(rf, tp);
+            c.restore();
+            c.drawRoundRect(rf, r, r, sp);
+        }
+
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(ColorFilter cf) { }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }

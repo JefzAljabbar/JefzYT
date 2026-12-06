@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
     private LinearLayout needLogin, header, nav, mini, youBox;
     private FrameLayout stack;
     private HorizontalScrollView chipScroll;
+    private final Blur.Src chipSrc = new Blur.Src(), navSrc = new Blur.Src();
     private ImageView bgHeader, bgNav, bgMini;
     private boolean blurPending;
     private final Runnable refresher = new Runnable() {
@@ -98,7 +99,7 @@ public class MainActivity extends Activity {
         subs.rows = true;
         subs.lv.setDividerHeight(dp(4));
         bgHeader = bgView(); stack.addView(bgHeader, new FrameLayout.LayoutParams(-1, dp(120), Gravity.TOP));
-        bgHeader.setVisibility(View.GONE);
+        bgHeader.clearColorFilter();
         buildHeader();
         bgMini = bgView(); stack.addView(bgMini, new FrameLayout.LayoutParams(-1, dp(66), Gravity.BOTTOM));
         bgMini.setVisibility(View.GONE);
@@ -135,7 +136,7 @@ public class MainActivity extends Activity {
     private void buildHeader() {
         header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF2050505, 0xCC050505, 0x00050505}));
+        header.setBackground(null);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), 0, dp(12), 0);
@@ -188,7 +189,7 @@ public class MainActivity extends Activity {
                 g.setColor(0xFFFFFFFF); g.setCornerRadius(30 * d);
                 chipViews[i].setBackground(g); chipViews[i].setTextColor(0xFF050505);
             } else {
-                chipViews[i].setBackground(Net.pane(30, d)); chipViews[i].setTextColor(0xFFFFFFFF);
+                chipViews[i].setBackground(new Blur.Glass(chipViews[i], chipSrc, 30 * d, 0x55000000, 0x66FFFFFF, d)); chipViews[i].setTextColor(0xFFFFFFFF);
             }
         }
     }
@@ -343,12 +344,8 @@ public class MainActivity extends Activity {
     /** Gelembung kaca; tab aktif lebih terang. */
     private void styleTabs() {
         for (int i = 0; i < 4; i++) {
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(22 * d);
-            g.setColor(i == tab ? 0x55FFFFFF : 0x40000000);
-            g.setStroke(Math.max(1, Math.round(d)), i == tab ? 0xAAFFFFFF : 0x55FFFFFF);
-            tabs[i].setBackground(g);
-            tabs[i].setAlpha(i == tab ? 1f : 0.8f);
+            tabs[i].setBackground(new Blur.Glass(tabs[i], navSrc, 22 * d, i == tab ? 0x66FFFFFF : 0x55000000, i == tab ? 0xAAFFFFFF : 0x55FFFFFF, d));
+            tabs[i].setAlpha(1f);
         }
     }
 
@@ -361,6 +358,7 @@ public class MainActivity extends Activity {
         needLogin.setVisibility(i == 2 && !in ? View.VISIBLE : View.GONE);
         you.setVisibility(i == 3 ? View.VISIBLE : View.GONE);
         header.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+        bgHeader.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
         if (i == 2 && in && !subsLoaded) { subsLoaded = true; subs.load(FeedList.browse(this, "FEsubscriptions", null), "browse:FEsubscriptions"); }
         if (i == 3) buildYou();
         layoutBars();
@@ -496,6 +494,20 @@ public class MainActivity extends Activity {
         int w = stack.getWidth(), h = stack.getHeight();
         if (w == 0 || h == 0) return;
         List<View> src = sources();
+        if (header.getVisibility() == View.VISIBLE && header.getHeight() > 0) {   // area di atas chip: blur memudar, tanpa tepi solid
+            bgHeader.setImageBitmap(Blur.bitmap(src, 0, header.getHeight(), w, true));
+            if (chipScroll.getVisibility() == View.VISIBLE && chipScroll.getHeight() > 0) {   // tiap chip = bubble blur
+                int[] loc = new int[2];
+                chipScroll.getLocationInWindow(loc);
+                chipSrc.set(Blur.bitmap(src, loc[1], chipScroll.getHeight(), w, false), loc[1], w, chipScroll.getHeight());
+                for (TextView c : chipViews) c.invalidate();
+            }
+        }
+        if (navShown && nav.getHeight() > 0) {   // tiap tab = bubble blur
+            int top = h - nav.getHeight();
+            navSrc.set(Blur.bitmap(src, top, nav.getHeight(), w, false), top, w, nav.getHeight());
+            for (LinearLayout t : tabs) t.invalidate();
+        }
         if (mini.getVisibility() == View.VISIBLE && mini.getHeight() > 0) Blur.render(src, (int) mini.getY(), mini.getHeight(), w, bgMini);
     }
 
