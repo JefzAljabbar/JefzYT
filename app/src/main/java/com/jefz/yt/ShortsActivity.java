@@ -39,9 +39,10 @@ public class ShortsActivity extends Activity {
         int bound = -1;
         boolean rendered;      // frame pertama sudah tampil
         Bitmap tbmp, bandBmp;  // cadangan bitmap tekstur video & hasil blur
+        View info, side;
     }
 
-    private static final int BAND_DP = 280;
+    private int navInset;
     private final List<Video> list = new ArrayList<>();
     private final ExoPlayer[] pl = new ExoPlayer[2];
     private final Page[] pg = new Page[2];
@@ -83,10 +84,14 @@ public class ShortsActivity extends Activity {
         p.thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         p.root.addView(p.thumb, new FrameLayout.LayoutParams(-1, -1));
 
-        // bagian bawah: blur dari video sendiri (memudar ke atas), bukan video tajam yang tembus pandang
+        View shade = new View(this);   // gradasi gelap di bawah supaya teks terbaca
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xBB000000, 0x00000000}));
+        p.root.addView(shade, new FrameLayout.LayoutParams(-1, dp(260), Gravity.BOTTOM));
+        // area navigasi HP (bawah): video di belakangnya diblur
         p.band = new ImageView(this);
         p.band.setScaleType(ImageView.ScaleType.FIT_XY);
-        p.root.addView(p.band, new FrameLayout.LayoutParams(-1, dp(BAND_DP), Gravity.BOTTOM));
+        p.band.setVisibility(View.GONE);
+        p.root.addView(p.band, new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM));
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
@@ -105,6 +110,7 @@ public class ShortsActivity extends Activity {
         p.title.setTextColor(0xFFFFFFFF); p.title.setTextSize(14); p.title.setMaxLines(2);
         p.title.setPadding(0, dp(8), 0, 0);
         info.addView(p.title);
+        p.info = info;
         p.root.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         LinearLayout side = new LinearLayout(this);
@@ -114,6 +120,7 @@ public class ShortsActivity extends Activity {
         side.addView(sideBtn(icon(R.drawable.ic_share, true), v -> share()));
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         sp.setMargins(0, 0, dp(10), dp(26));
+        p.side = side;
         p.root.addView(side, sp);
 
         p.bar = new PlayerControls.TimeBar(this);
@@ -139,7 +146,8 @@ public class ShortsActivity extends Activity {
         Net.init();
         d = getResources().getDisplayMetrics().density;
         if (PlayerHolder.player != null) PlayerHolder.player.pause();
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        getWindow().setNavigationBarColor(0x00000000);
 
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF000000);
@@ -194,6 +202,8 @@ public class ShortsActivity extends Activity {
 
         setupTouch();
         setContentView(root);
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, ins) -> { applyNavInset(ins.getSystemWindowInsetBottom()); return ins; });
+        getWindow().getDecorView().requestApplyInsets();
         // transisi masuk digerakkan sendiri (tidak bergantung animasi jendela sistem): meluncur dari kanan/kiri
         final boolean fromRight = getIntent().getBooleanExtra("fromRight", true);
         final boolean instant = getIntent().getBooleanExtra("instant", false);   // MainActivity sudah menggeser halamannya mengikuti jari
@@ -220,6 +230,18 @@ public class ShortsActivity extends Activity {
         }
     };
 
+    /** Konten naik di atas bar navigasi HP; area bar navigasi sendiri diisi blur video. */
+    private void applyNavInset(int n) {
+        navInset = n;
+        for (Page p : pg) {
+            FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) p.info.getLayoutParams(); ip.bottomMargin = n; p.info.setLayoutParams(ip);
+            FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) p.side.getLayoutParams(); sp.bottomMargin = dp(26) + n; p.side.setLayoutParams(sp);
+            FrameLayout.LayoutParams bp = (FrameLayout.LayoutParams) p.bar.getLayoutParams(); bp.bottomMargin = n; p.bar.setLayoutParams(bp);
+            FrameLayout.LayoutParams gp = (FrameLayout.LayoutParams) p.band.getLayoutParams(); gp.height = n > 0 ? n + dp(10) : 0; p.band.setLayoutParams(gp);
+            p.band.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private final Runnable bandTick = new Runnable() {
         @Override public void run() {
             try { for (int i = 0; i < 2; i++) if (pg[i].bound >= 0) updBand(pg[i]); } catch (Throwable ignored) { }
@@ -229,9 +251,10 @@ public class ShortsActivity extends Activity {
 
     /** Blur bagian bawah halaman dari frame video (atau thumbnail sebelum frame pertama), gelap & memudar ke atas. */
     private void updBand(Page p) {
-        int w = p.root.getWidth(), H = p.root.getHeight(), bandH = dp(BAND_DP);
+        if (navInset <= 0) return;
+        int w = p.root.getWidth(), H = p.root.getHeight(), bandH = navInset + dp(10);
         if (w <= 0 || H <= 0) return;
-        final int S = 8;
+        final int S = 4;
         int bw = Math.max(2, w / S), bh = Math.max(2, bandH / S);
         float sx = bw / (float) w, sy = bh / (float) bandH;
         Bitmap bmp = (p.bandBmp != null && p.bandBmp.getWidth() == bw && p.bandBmp.getHeight() == bh) ? p.bandBmp : Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
@@ -257,17 +280,17 @@ public class ShortsActivity extends Activity {
                 c.drawBitmap(p.tbmp, null, new RectF(dx, dy, dx + tv.getWidth() * sx, dy + tv.getHeight() * sy), null);
             }
         }
-        Blur.blurInPlace(bmp, 2);
+        Blur.blurInPlace(bmp, 3);
         // gelapkan + pudar ke atas (tanpa tepi solid)
         int[] px = new int[bw * bh];
         bmp.getPixels(px, 0, bw, 0, 0, bw, bh);
         for (int y = 0; y < bh; y++) {
-            float t = Math.min(1f, y / (bh * 0.55f));
+            float t = Math.min(1f, y / (bh * 0.3f));
             float f = t * t * (3 - 2 * t);
             int al = (int) (255 * f);
             for (int x = 0; x < bw; x++) {
                 int q = px[y * bw + x];
-                int r = (int) (((q >> 16) & 255) * 0.5f), g = (int) (((q >> 8) & 255) * 0.5f), bl = (int) ((q & 255) * 0.5f);
+                int r = (int) (((q >> 16) & 255) * 0.6f), g = (int) (((q >> 8) & 255) * 0.6f), bl = (int) ((q & 255) * 0.6f);
                 px[y * bw + x] = (al << 24) | (r << 16) | (g << 8) | bl;
             }
         }

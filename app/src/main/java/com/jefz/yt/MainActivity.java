@@ -157,6 +157,7 @@ public class MainActivity extends Activity {
         row.setPadding(dp(14), 0, dp(12), 0);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_logo);
+        logo.setColorFilter(new android.graphics.ColorMatrixColorFilter(new android.graphics.ColorMatrix()));   // warna asli (tidak diwarnai tema terang)
         row.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView name = new TextView(this);
         name.setText("JefzYT"); name.setTextColor(JTheme.text()); name.setTextSize(21);
