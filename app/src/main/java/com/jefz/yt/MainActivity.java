@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
         needLogin.setOrientation(LinearLayout.VERTICAL);
         needLogin.setGravity(Gravity.CENTER);
         TextView nl = new TextView(this);
-        nl.setText("Log in to see your subscriptions"); nl.setTextColor(0xFFFFFFFF); nl.setTextSize(16);
+        nl.setText("Log in to see your subscriptions"); nl.setTextColor(JTheme.text()); nl.setTextSize(16);
         needLogin.addView(nl);
         needLogin.addView(chipBtn("Sign in with Google", v -> startActivity(new Intent(this, LoginActivity.class))));
         needLogin.setVisibility(View.GONE);
@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
         logo.setImageResource(R.drawable.ic_logo);
         row.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView name = new TextView(this);
-        name.setText("JefzYT"); name.setTextColor(0xFFFFFFFF); name.setTextSize(21);
+        name.setText("JefzYT"); name.setTextColor(JTheme.text()); name.setTextSize(21);
         name.setTypeface(null, android.graphics.Typeface.BOLD);
         name.setPadding(dp(6), 0, 0, 0);
         row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -199,10 +199,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < chipViews.length; i++) {
             if (i == chip) {
                 GradientDrawable g = new GradientDrawable();
-                g.setColor(0xFFFFFFFF); g.setCornerRadius(30 * d);
-                chipViews[i].setBackground(g); chipViews[i].setTextColor(0xFF050505);
+                g.setColor(JTheme.accent()); g.setCornerRadius(30 * d);
+                chipViews[i].setBackground(g); chipViews[i].setTextColor(JTheme.onAccent());
             } else {
-                chipViews[i].setBackground(new Blur.Glass(chipViews[i], chipSrc, 30 * d, 0x55000000, 0x66FFFFFF, d)); chipViews[i].setTextColor(0xFFFFFFFF);
+                chipViews[i].setBackground(new Blur.Glass(chipViews[i], chipSrc, 30 * d, 0x55000000, 0x66FFFFFF, d)); chipViews[i].setTextColor(JTheme.text());
             }
         }
     }
@@ -242,7 +242,7 @@ public class MainActivity extends Activity {
         if (!v.thumb.isEmpty()) com.bumptech.glide.Glide.with(this).load(v.thumb)
                 .transform(new com.bumptech.glide.load.resource.bitmap.CircleCrop()).into(iv);
         TextView t = new TextView(this);
-        t.setText(v.title); t.setTextColor(0xFFFFFFFF); t.setTextSize(11); t.setSingleLine(true);
+        t.setText(v.title); t.setTextColor(JTheme.text()); t.setTextSize(11); t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
         c.addView(t, new LinearLayout.LayoutParams(dp(64), -2));
         c.setOnClickListener(x -> startActivity(new Intent(this, ChannelActivity.class)
@@ -292,7 +292,7 @@ public class MainActivity extends Activity {
         miniPv.setUseController(false);
         mini.addView(miniPv, new LinearLayout.LayoutParams(dp(96), dp(54)));
         miniTitle = new TextView(this);
-        miniTitle.setTextColor(0xFFFFFFFF); miniTitle.setTextSize(13); miniTitle.setMaxLines(2);
+        miniTitle.setTextColor(JTheme.text()); miniTitle.setTextSize(13); miniTitle.setMaxLines(2);
         miniTitle.setPadding(dp(10), 0, dp(6), 0);
         mini.addView(miniTitle, new LinearLayout.LayoutParams(0, -2, 1f));
         miniPlay = new ImageView(this);
@@ -354,7 +354,7 @@ public class MainActivity extends Activity {
         expand = new FrameLayout(this);
         expand.setVisibility(View.GONE);
         expDim = new View(this);
-        expDim.setBackgroundColor(0xFF050505);
+        expDim.setBackgroundColor(JTheme.bg());
         expand.addView(expDim, new FrameLayout.LayoutParams(-1, -1));
         expPv = new PlayerView(this);
         expPv.setUseController(false);
@@ -464,7 +464,7 @@ public class MainActivity extends Activity {
             ic.setImageResource(TAB_ICONS[i]);
             t.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
             TextView tx = new TextView(this);
-            tx.setText(TAB_NAMES[i]); tx.setTextColor(0xFFFFFFFF); tx.setTextSize(10);
+            tx.setText(TAB_NAMES[i]); tx.setTextColor(JTheme.text()); tx.setTextSize(10);
             tx.setGravity(Gravity.CENTER); tx.setSingleLine(true);
             tx.setPadding(0, dp(2), 0, 0);
             t.addView(tx, new LinearLayout.LayoutParams(-1, -2));
@@ -723,7 +723,7 @@ public class MainActivity extends Activity {
     // ---------------- tab "You" ----------------
     private TextView chipBtn(String t, View.OnClickListener l) {
         TextView c = new TextView(this);
-        c.setText(t); c.setTextColor(0xFFFFFFFF); c.setTextSize(13);
+        c.setText(t); c.setTextColor(JTheme.text()); c.setTextSize(13);
         c.setPadding(dp(14), dp(9), dp(14), dp(9));
         c.setBackground(Net.pane(22, d));
         c.setOnClickListener(l);
@@ -732,7 +732,7 @@ public class MainActivity extends Activity {
 
     private TextView section(String t, View.OnClickListener l) {
         TextView c = new TextView(this);
-        c.setText(t + "  ›"); c.setTextColor(0xFFFFFFFF); c.setTextSize(21);
+        c.setText(t + "  ›"); c.setTextColor(JTheme.text()); c.setTextSize(21);
         c.setTypeface(null, android.graphics.Typeface.BOLD);
         c.setPadding(dp(4), dp(18), dp(4), dp(8));
         c.setOnClickListener(l);
@@ -748,11 +748,11 @@ public class MainActivity extends Activity {
         if (!v.thumb.isEmpty()) com.bumptech.glide.Glide.with(this).load(v.thumb)
                 .transform(new com.bumptech.glide.load.resource.bitmap.RoundedCorners(dp(10))).into(iv);
         TextView t = new TextView(this);
-        t.setText(v.title); t.setTextColor(0xFFFFFFFF); t.setTextSize(14); t.setMaxLines(2);
+        t.setText(v.title); t.setTextColor(JTheme.text()); t.setTextSize(14); t.setMaxLines(2);
         t.setPadding(0, dp(6), 0, 0);
         c.addView(t, new LinearLayout.LayoutParams(dp(176), -2));
         TextView s = new TextView(this);
-        s.setText(v.channel.isEmpty() ? v.meta : v.channel); s.setTextColor(0xFFC8C8C8); s.setTextSize(12); s.setSingleLine(true);
+        s.setText(v.channel.isEmpty() ? v.meta : v.channel); s.setTextColor(JTheme.sub()); s.setTextSize(12); s.setSingleLine(true);
         c.addView(s, new LinearLayout.LayoutParams(dp(176), -2));
         c.setOnClickListener(x -> {
             if (openList && v.type.equals("p")) ListActivity.start(this, v.title, "playlist", v.id);
@@ -771,11 +771,11 @@ public class MainActivity extends Activity {
         iv.setBackground(Net.pane(10, d));
         c.addView(iv, new LinearLayout.LayoutParams(dp(176), dp(99)));
         TextView t = new TextView(this);
-        t.setText(name); t.setTextColor(0xFFFFFFFF); t.setTextSize(14);
+        t.setText(name); t.setTextColor(JTheme.text()); t.setTextSize(14);
         t.setPadding(0, dp(6), 0, 0);
         c.addView(t);
         TextView s = new TextView(this);
-        s.setText(sub); s.setTextColor(0xFFC8C8C8); s.setTextSize(12);
+        s.setText(sub); s.setTextColor(JTheme.sub()); s.setTextSize(12);
         c.addView(s);
         c.setOnClickListener(l);
         return c;
@@ -794,7 +794,7 @@ public class MainActivity extends Activity {
 
     private void listRow(int icon, String text, View.OnClickListener l) {
         TextView t = new TextView(this);
-        t.setText(text); t.setTextColor(0xFFFFFFFF); t.setTextSize(16);
+        t.setText(text); t.setTextColor(JTheme.text()); t.setTextSize(16);
         t.setCompoundDrawablePadding(dp(20));
         t.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
         t.setGravity(Gravity.CENTER_VERTICAL);
@@ -817,9 +817,9 @@ public class MainActivity extends Activity {
         LinearLayout tx = new LinearLayout(this);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(dp(16), 0, 0, 0);
-        nameT.setText(in ? "Loading…" : "Not signed in"); nameT.setTextColor(0xFFFFFFFF); nameT.setTextSize(26);
+        nameT.setText(in ? "Loading…" : "Not signed in"); nameT.setTextColor(JTheme.text()); nameT.setTextSize(26);
         nameT.setTypeface(null, android.graphics.Typeface.BOLD);
-        handleT.setTextColor(0xFFC8C8C8); handleT.setTextSize(13);
+        handleT.setTextColor(JTheme.sub()); handleT.setTextSize(13);
         tx.addView(nameT); tx.addView(handleT);
         prof.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
         youBox.addView(prof);

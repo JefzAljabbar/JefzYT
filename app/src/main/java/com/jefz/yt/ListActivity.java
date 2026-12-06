@@ -47,14 +47,14 @@ public class ListActivity extends Activity {
         if (type.equals("history") || type.equals("downloads")) {
             final String key = type.equals("history") ? "history" : "downloads";
             TextView clr = new TextView(this);
-            clr.setText("Clear all"); clr.setTextColor(0xFFD0D0D0); clr.setTextSize(13); clr.setPadding(p, p, p, p);
+            clr.setText("Clear all"); clr.setTextColor(JTheme.sub()); clr.setTextSize(13); clr.setPadding(p, p, p, p);
             clr.setOnClickListener(v -> { Store.clear(this, key); recreate(); });
             top.addView(clr);
         }
         root.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         TextView t = new TextView(this);
-        t.setText(title); t.setTextColor(0xFFFFFFFF); t.setTextSize(30);
+        t.setText(title); t.setTextColor(JTheme.text()); t.setTextSize(30);
         t.setTypeface(null, android.graphics.Typeface.BOLD);
         t.setPadding(p + 4, 0, p, p);
         root.addView(t);
@@ -65,7 +65,7 @@ public class ListActivity extends Activity {
         if (type.equals("playlist")) fl.queueTitle = title;
 
         EditText q = new EditText(this);
-        q.setHint(hist ? "Search watch history" : "Search in list"); q.setHintTextColor(0xAAFFFFFF); q.setTextColor(0xFFFFFFFF);
+        q.setHint(hist ? "Search watch history" : "Search in list"); q.setHintTextColor(0xAAFFFFFF); q.setTextColor(JTheme.text());
         q.setSingleLine(true); q.setTextSize(15);
         q.setPadding(p + 4, p, p, p);
         q.setBackgroundColor(0x33FFFFFF);
@@ -125,9 +125,9 @@ public class ListActivity extends Activity {
             if (chips[i] == null) continue;
             if (i == sel) {
                 android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-                g.setColor(0xFFFFFFFF); g.setCornerRadius(30 * d);
-                chips[i].setBackground(g); chips[i].setTextColor(0xFF050505);
-            } else { chips[i].setBackground(Net.pane(30, d)); chips[i].setTextColor(0xFFFFFFFF); }
+                g.setColor(JTheme.accent()); g.setCornerRadius(30 * d);
+                chips[i].setBackground(g); chips[i].setTextColor(JTheme.onAccent());
+            } else { chips[i].setBackground(Net.pane(30, d)); chips[i].setTextColor(JTheme.text()); }
         }
     }
 }

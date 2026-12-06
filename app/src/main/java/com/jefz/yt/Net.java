@@ -71,17 +71,39 @@ public final class Net extends Downloader {
 
     /** Latar air beranimasi di belakang konten. */
     public static android.view.View wrap(Activity a, android.view.View content) {
-        a.getWindow().setBackgroundDrawable(new ColorDrawable(0xFF050505));
+        final JTheme th = JTheme.cur();
+        a.getWindow().setBackgroundDrawable(new ColorDrawable(th.bg));
         android.widget.FrameLayout f = new android.widget.FrameLayout(a);
         f.addView(new WaterView(a), new android.widget.FrameLayout.LayoutParams(-1, -1));
         f.addView(content, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        // ikon status bar / nav bar gelap untuk tema terang
+        android.view.View dv = a.getWindow().getDecorView();
+        int fl = dv.getSystemUiVisibility();
+        int light = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        dv.setSystemUiVisibility(th.light ? (fl | light) : (fl & ~light));
+        // tema terang: ikon vektor putih diwarnai ulang agar tetap terlihat
+        if (th.light) {
+            f.getViewTreeObserver().addOnGlobalLayoutListener(() -> tintIcons(f, th.text));
+        }
         return f;
+    }
+
+    private static void tintIcons(android.view.View v, int color) {
+        if (v instanceof android.widget.ImageView) {
+            android.widget.ImageView iv = (android.widget.ImageView) v;
+            if (iv.getDrawable() instanceof android.graphics.drawable.VectorDrawable && iv.getColorFilter() == null) {
+                iv.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+            }
+        } else if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) tintIcons(g.getChildAt(i), color);
+        }
     }
 
     public static GradientDrawable pane(float dp, float density) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0x26FFFFFF);
-        g.setStroke(Math.round(density), 0x55FFFFFF);
+        g.setColor(JTheme.cur().paneFill);
+        g.setStroke(Math.round(density), JTheme.cur().paneStroke);
         g.setCornerRadius(dp * density);
         return g;
     }

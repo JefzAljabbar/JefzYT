@@ -15,7 +15,6 @@ public class WaterView extends View {
         {.40f, .90f, .80f, .6f,  1, 2},
         {.90f, .85f, .60f, .15f, 2, 3},
         {.10f, .60f, .55f, .8f,  1, 4}};
-    private static final int[] C = {0x30FFFFFF, 0x55909090, 0x66303030, 0x38C8C8C8, 0x55505050};
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint[] ps = new Paint[B.length];
     private float t, w, h;
@@ -28,8 +27,9 @@ public class WaterView extends View {
         float m = Math.max(w, h);
         for (int i = 0; i < B.length; i++) {
             float r = B[i][2] * m;
+            int col = JTheme.cur().blobs[(int) B[i][5]];
             ps[i] = new Paint(Paint.ANTI_ALIAS_FLAG);
-            ps[i].setShader(new RadialGradient(0, 0, r, C[(int) B[i][5]], C[(int) B[i][5]] & 0x00FFFFFF, Shader.TileMode.CLAMP));
+            ps[i].setShader(new RadialGradient(0, 0, r, col, col & 0x00FFFFFF, Shader.TileMode.CLAMP));
         }
     }
 
@@ -46,7 +46,7 @@ public class WaterView extends View {
     @Override protected void onDetachedFromWindow() { if (an != null) an.cancel(); super.onDetachedFromWindow(); }
 
     @Override protected void onDraw(Canvas c) {
-        c.drawColor(0xFF050505);
+        c.drawColor(JTheme.cur().bg);
         float m = Math.max(w, h);
         for (int i = 0; i < B.length; i++) {
             if (ps[i] == null) return;

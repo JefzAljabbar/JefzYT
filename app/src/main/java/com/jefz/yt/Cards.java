@@ -104,7 +104,7 @@ public final class Cards {
                     .transition(DrawableTransitionOptions.withCrossFade(250)).into(iv);
         if (isP) {
             TextView mb = new TextView(a);
-            mb.setText("Mix / Playlist"); mb.setTextColor(0xFFFFFFFF); mb.setTextSize(11);
+            mb.setText("Mix / Playlist"); mb.setTextColor(JTheme.text()); mb.setTextSize(11);
             mb.setPadding(Math.round(7 * d), Math.round(2 * d), Math.round(7 * d), Math.round(2 * d));
             GradientDrawable g2 = new GradientDrawable();
             g2.setColor(0xCC000000); g2.setCornerRadius(6 * d);
@@ -115,7 +115,7 @@ public final class Cards {
         }
         if (!it.dur.isEmpty()) {
             TextView b = new TextView(a);
-            b.setText(it.dur); b.setTextColor(0xFFFFFFFF); b.setTextSize(11);
+            b.setText(it.dur); b.setTextColor(JTheme.text()); b.setTextSize(11);
             b.setPadding(Math.round(6 * d), Math.round(2 * d), Math.round(6 * d), Math.round(2 * d));
             GradientDrawable g = new GradientDrawable();
             g.setColor(0xCC000000); g.setCornerRadius(6 * d);
@@ -127,12 +127,12 @@ public final class Cards {
         int w = a.getResources().getDisplayMetrics().widthPixels - Math.round(56 * d);
         c.addView(tf, new LinearLayout.LayoutParams(-1, w * 9 / 16 + (isP ? Math.round(12 * d) : 0)));
         TextView t = new TextView(a);
-        t.setText(it.title); t.setTextColor(0xFFFFFFFF); t.setTextSize(15);
+        t.setText(it.title); t.setTextColor(JTheme.text()); t.setTextSize(15);
         t.setMaxLines(2); t.setPadding(p / 2, p, p / 2, 0);
         c.addView(t);
         TextView s = new TextView(a);
         s.setText(it.channel + (it.meta.isEmpty() ? "" : " • " + it.meta));
-        s.setTextColor(0xFFD0D0D0); s.setTextSize(12); s.setMaxLines(1);
+        s.setTextColor(JTheme.sub()); s.setTextSize(12); s.setMaxLines(1);
         s.setPadding(p / 2, 2, p / 2, 0);
         c.addView(s);
         f.addView(c, new FrameLayout.LayoutParams(-1, -2));
@@ -156,7 +156,7 @@ public final class Cards {
             r.addView(av, new LinearLayout.LayoutParams(Math.round(56 * d), Math.round(56 * d)));
             if (!it.thumb.isEmpty()) Glide.with(a).load(it.thumb).transform(new com.bumptech.glide.load.resource.bitmap.CircleCrop()).into(av);
             TextView nm = new TextView(a);
-            nm.setText(it.title); nm.setTextColor(0xFFFFFFFF); nm.setTextSize(15); nm.setSingleLine(true);
+            nm.setText(it.title); nm.setTextColor(JTheme.text()); nm.setTextSize(15); nm.setSingleLine(true);
             nm.setPadding(Math.round(14 * d), 0, 0, 0);
             r.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
             return r;
@@ -172,7 +172,7 @@ public final class Cards {
         String bt = it.type.equals("p") ? "Mix/List" : it.dur;
         if (!bt.isEmpty()) {
             TextView b = new TextView(a);
-            b.setText(bt); b.setTextColor(0xFFFFFFFF); b.setTextSize(11);
+            b.setText(bt); b.setTextColor(JTheme.text()); b.setTextSize(11);
             b.setPadding(Math.round(5 * d), Math.round(1 * d), Math.round(5 * d), Math.round(1 * d));
             GradientDrawable g = new GradientDrawable();
             g.setColor(0xCC000000); g.setCornerRadius(5 * d);
@@ -186,15 +186,15 @@ public final class Cards {
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(p + 2, 0, 0, 0);
         TextView t = new TextView(a);
-        t.setText(it.title); t.setTextColor(0xFFFFFFFF); t.setTextSize(14); t.setMaxLines(3);
+        t.setText(it.title); t.setTextColor(JTheme.text()); t.setTextSize(14); t.setMaxLines(3);
         tx.addView(t);
         TextView s = new TextView(a);
-        s.setText(it.channel); s.setTextColor(0xFFC8C8C8); s.setTextSize(12); s.setMaxLines(1);
+        s.setText(it.channel); s.setTextColor(JTheme.sub()); s.setTextSize(12); s.setMaxLines(1);
         s.setPadding(0, Math.round(4 * d), 0, 0);
         tx.addView(s);
         if (!it.meta.isEmpty()) {
             TextView m = new TextView(a);
-            m.setText(it.meta); m.setTextColor(0xFFA8A8A8); m.setTextSize(12); m.setMaxLines(1);
+            m.setText(it.meta); m.setTextColor(JTheme.sub()); m.setTextSize(12); m.setMaxLines(1);
             tx.addView(m);
         }
         r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));

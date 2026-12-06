@@ -19,7 +19,7 @@ final class Blur {
         int bw = Math.max(2, w / S), bh = Math.max(2, h / S);
         Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
-        c.drawColor(0xFF050505);
+        c.drawColor(JTheme.bg());
         c.scale(bw / (float) w, bh / (float) h);
         c.translate(-left, -top);
         int[] vl = new int[2];

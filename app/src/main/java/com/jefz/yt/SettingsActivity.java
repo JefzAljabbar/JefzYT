@@ -24,7 +24,7 @@ public class SettingsActivity extends Activity {
         top.addView(back, new LinearLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d)));
         root.addView(top);
         TextView t = new TextView(this);
-        t.setText("Settings"); t.setTextColor(0xFFFFFFFF); t.setTextSize(30);
+        t.setText("Settings"); t.setTextColor(JTheme.text()); t.setTextSize(30);
         t.setTypeface(null, android.graphics.Typeface.BOLD);
         t.setPadding(p + 4, 0, p, p);
         root.addView(t);
@@ -32,13 +32,47 @@ public class SettingsActivity extends Activity {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(p, 0, p, p);
+        TextView th = new TextView(this);
+        th.setText("Theme"); th.setTextColor(JTheme.sub()); th.setTextSize(13);
+        th.setPadding(p + 4, p / 2, p, p / 2);
+        list.addView(th);
+        for (final JTheme jt : JTheme.ALL) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(p + 4, p, p, p);
+            row.setBackground(Net.pane(18, d));
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView n = new TextView(this);
+            n.setText(jt.name); n.setTextColor(JTheme.text()); n.setTextSize(15);
+            n.setTypeface(null, android.graphics.Typeface.BOLD);
+            TextView ds = new TextView(this);
+            ds.setText(jt.desc); ds.setTextColor(JTheme.sub()); ds.setTextSize(12);
+            col.addView(n); col.addView(ds);
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView ck = new TextView(this);
+            ck.setText(jt == JTheme.cur() ? "\u2713" : ""); ck.setTextColor(JTheme.text()); ck.setTextSize(20);
+            row.addView(ck);
+            row.setOnClickListener(v -> {
+                if (jt == JTheme.cur()) return;
+                JTheme.set(this, jt);
+                recreate();
+            });
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+            tp.bottomMargin = p / 2;
+            list.addView(row, tp);
+        }
+        TextView ft = new TextView(this);
+        ft.setText("Features"); ft.setTextColor(JTheme.sub()); ft.setTextSize(13);
+        ft.setPadding(p + 4, p, p, p / 2);
+        list.addView(ft);
         for (final String[] it : AppPrefs.ALL) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(p + 4, p, p, p);
             row.setBackground(Net.pane(18, d));
             TextView l = new TextView(this);
-            l.setText(it[1]); l.setTextColor(0xFFFFFFFF); l.setTextSize(15);
+            l.setText(it[1]); l.setTextColor(JTheme.text()); l.setTextSize(15);
             row.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
             Switch sw = new Switch(this);
             sw.setChecked(AppPrefs.on(this, it[0]));

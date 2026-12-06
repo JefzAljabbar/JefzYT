@@ -47,14 +47,14 @@ public class ChannelActivity extends Activity {
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(p, 0, p, 0);
         name = new TextView(this);
-        name.setTextColor(0xFFFFFFFF); name.setTextSize(19); name.setMaxLines(2);
+        name.setTextColor(JTheme.text()); name.setTextSize(19); name.setMaxLines(2);
         name.setText(getIntent().getStringExtra("name"));
         subs = new TextView(this);
-        subs.setTextColor(0xFFD0D0D0); subs.setTextSize(12);
+        subs.setTextColor(JTheme.sub()); subs.setTextSize(12);
         tx.addView(name); tx.addView(subs);
         head.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
         subBtn = new TextView(this);
-        subBtn.setText("Subscribe"); subBtn.setTextColor(0xFF050505); subBtn.setTextSize(13);
+        subBtn.setText("Subscribe"); subBtn.setTextColor(JTheme.onAccent()); subBtn.setTextSize(13);
         subBtn.setPadding(p + 4, p - 2, p + 4, p - 2);
         setSubStyle();
         subBtn.setOnClickListener(v -> toggleSub());
@@ -69,7 +69,7 @@ public class ChannelActivity extends Activity {
         for (int i = 0; i < TABS.length; i++) {
             final int idx = i;
             TextView t = new TextView(this);
-            t.setText(TABS[i]); t.setTextColor(0xFFFFFFFF); t.setTextSize(14);
+            t.setText(TABS[i]); t.setTextColor(JTheme.text()); t.setTextSize(14);
             t.setPadding(p + 6, p - 2, p + 6, p - 2);
             t.setOnClickListener(v -> select(idx));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -109,9 +109,9 @@ public class ChannelActivity extends Activity {
     private void setSubStyle() {
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setCornerRadius(40 * d);
-        g.setColor(subscribed ? 0x55FFFFFF : 0xFFFFFFFF);
+        g.setColor(subscribed ? 0x55FFFFFF : JTheme.accent());
         subBtn.setBackground(g);
-        subBtn.setTextColor(subscribed ? 0xFFFFFFFF : 0xFF050505);
+        subBtn.setTextColor(subscribed ? JTheme.text() : JTheme.onAccent());
         subBtn.setText(subscribed ? "Subscribed ✓" : "Subscribe");
     }
 

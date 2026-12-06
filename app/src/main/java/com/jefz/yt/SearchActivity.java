@@ -54,7 +54,7 @@ public class SearchActivity extends Activity {
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
         q = new EditText(this);
-        q.setHint("Search JefzYT"); q.setHintTextColor(0xAAFFFFFF); q.setTextColor(0xFFFFFFFF);
+        q.setHint("Search JefzYT"); q.setHintTextColor(0xAAFFFFFF); q.setTextColor(JTheme.text());
         q.setBackground(null); q.setSingleLine(true); q.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         bar.addView(q, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView clear = new ImageView(this);
@@ -73,7 +73,7 @@ public class SearchActivity extends Activity {
             public long getItemId(int i) { return i; }
             public View getView(int i, View cv, ViewGroup g) {
                 TextView t = new TextView(SearchActivity.this);
-                t.setText(sugg.get(i)); t.setTextColor(0xFFFFFFFF); t.setTextSize(16);
+                t.setText(sugg.get(i)); t.setTextColor(JTheme.text()); t.setTextSize(16);
                 t.setPadding(p, Math.round(14 * d), p, Math.round(14 * d));
                 return t;
             }

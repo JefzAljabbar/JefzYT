@@ -1,22 +1,30 @@
 package com.jefz.yt;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
-/** Pengaturan On/Off semua fitur (bawaan: aktif). */
+/** Penyimpanan pengaturan tampilan (tema). Saklar On/Off fitur ada di {@link AppPrefs}. */
 final class Prefs {
     private Prefs() { }
-    static final String[][] ALL = {
-        {"swipe_tabs", "Swipe between tabs"},
-        {"double_tap", "Double-tap to seek 10 sec"},
-        {"hold_2x", "Hold for 2x speed"},
-        {"pinch_zoom", "Pinch to zoom video"},
-        {"mini_player", "Mini player"},
-        {"autoplay", "Autoplay next video"},
-        {"bg_play", "Background playback"},
-        {"blur", "Blur effects"},
-        {"anim_bg", "Animated background"},
-        {"shorts_prefetch", "Shorts: preload next video"},
-    };
-    static boolean on(Context c, String k) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(k, true); }
-    static void set(Context c, String k, boolean v) { c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(k, v).apply(); }
+
+    static final String THEME_WHITE = "white";
+    static final String THEME_DARK  = "dark";
+    static final String THEME_BLACK = "black";
+    static final String THEME_GLASS = "glass";
+
+    static final String KEY_THEME = "theme";
+
+    private static SharedPreferences sp(Context c) {
+        return c.getApplicationContext().getSharedPreferences("settings", Context.MODE_PRIVATE);
+    }
+
+    /** Id tema tersimpan; bawaan: Gelap. */
+    static String theme(Context c) {
+        String t = sp(c).getString(KEY_THEME, THEME_DARK);
+        return t == null ? THEME_DARK : t;
+    }
+
+    static void setTheme(Context c, String id) {
+        sp(c).edit().putString(KEY_THEME, id).apply();
+    }
 }

@@ -1,11 +1,15 @@
 package com.jefz.yt;
 
+import android.app.Activity;
 import android.app.Application;
 import android.os.Build;
+import android.os.Bundle;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.io.StringWriter;
 
 /** Menyimpan log crash supaya bisa ditampilkan saat aplikasi dibuka lagi. */
@@ -13,6 +17,26 @@ public class JApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         Net.ctx = this;
+        JTheme.load(this);
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            private final Map<Activity, String> seen = new WeakHashMap<>();
+            private boolean skip(Activity a) { return a instanceof PlayerActivity || a instanceof ShortsActivity; }
+            @Override public void onActivityCreated(Activity a, Bundle b) { seen.put(a, JTheme.cur().id); }
+            @Override public void onActivityResumed(final Activity a) {
+                if (skip(a)) return;
+                String prev = seen.get(a);
+                String now = JTheme.cur().id;
+                if (prev != null && !prev.equals(now)) {
+                    seen.put(a, now);
+                    a.getWindow().getDecorView().post(a::recreate);
+                }
+            }
+            @Override public void onActivityStarted(Activity a) { }
+            @Override public void onActivityPaused(Activity a) { }
+            @Override public void onActivityStopped(Activity a) { }
+            @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
+            @Override public void onActivityDestroyed(Activity a) { }
+        });
         TrojanProxy.apply(this);
         final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
