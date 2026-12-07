@@ -20,6 +20,7 @@ public class JApp extends Application {
         JTheme.load(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             private final Map<Activity, String> seen = new WeakHashMap<>();
+            private int started;
             private boolean skip(Activity a) { return a instanceof PlayerActivity || a instanceof ShortsActivity; }
             @Override public void onActivityCreated(Activity a, Bundle b) { seen.put(a, JTheme.cur().id); }
             @Override public void onActivityResumed(final Activity a) {
@@ -31,9 +32,15 @@ public class JApp extends Application {
                     a.getWindow().getDecorView().post(a::recreate);
                 }
             }
-            @Override public void onActivityStarted(Activity a) { }
+            @Override public void onActivityStarted(Activity a) { started++; }
             @Override public void onActivityPaused(Activity a) { }
-            @Override public void onActivityStopped(Activity a) { }
+            @Override public void onActivityStopped(Activity a) {
+                // app keluar dari layar (termasuk PiP ditutup / layar mati) + "Playing in background" off => jeda
+                if (--started <= 0 && !AppPrefs.on(JApp.this, "bg_play") && PlayerHolder.player != null) {
+                    started = 0;
+                    PlayerHolder.player.pause();
+                }
+            }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
             @Override public void onActivityDestroyed(Activity a) { }
         });

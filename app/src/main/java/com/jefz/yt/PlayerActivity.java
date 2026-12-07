@@ -655,10 +655,22 @@ public class PlayerActivity extends Activity {
         animateP(0f, 1f, 220, this::finishQuiet);
     }
 
-    private void finishQuiet() { finish(); overridePendingTransition(0, 0); }
+    private void finishQuiet() {
+        // dibuka dari PiP/notifikasi tanpa halaman lain di task: buka aplikasinya dulu, agar Back tidak ke launcher
+        if (isTaskRoot()) startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        finish();
+        overridePendingTransition(0, 0);
+    }
+
+    /** Dari PiP / notifikasi: selalu tampilan pemutar biasa (potret), tidak pernah layar penuh. */
+    private void forcePortrait() {
+        if (fs) { setFs(false); return; }
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        h.postDelayed(() -> { if (!fs) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); }, 1500);
+    }
 
     // ================= muat & putar =================
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); wantQueue = true; wantComments = false; handle(i); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); forcePortrait(); wantQueue = true; wantComments = false; handle(i); }
 
     private void open(String url) {
         Intent i = new Intent(this, PlayerActivity.class).setData(Uri.parse(url));
@@ -1034,7 +1046,7 @@ public class PlayerActivity extends Activity {
     }
 
     @Override protected void onUserLeaveHint() {
-        if (Build.VERSION.SDK_INT >= 26 && player != null && player.isPlaying())
+        if (Build.VERSION.SDK_INT >= 26 && player != null && player.isPlaying() && AppPrefs.on(this, "pip"))
             enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build());
         else if (player != null && !AppPrefs.on(this, "bg_play")) player.pause();
     }
@@ -1042,6 +1054,7 @@ public class PlayerActivity extends Activity {
     @Override public void onPictureInPictureModeChanged(boolean in, Configuration c) {
         super.onPictureInPictureModeChanged(in, c);
         inPip = in;
+        if (!in) forcePortrait();
         ctl.setVisibility(in ? View.GONE : View.VISIBLE);
         updatePanes();
     }

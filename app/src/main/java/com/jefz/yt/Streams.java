@@ -32,7 +32,7 @@ final class Streams {
         StreamInfo si = null;
         Exception last = null;
         // Bot-check bisa muncul sesekali karena IP keluar Worker berganti-ganti: ulangi dengan koneksi baru.
-        for (int i = 0; i < 3 && si == null; i++) {
+        for (int i = 0; i < 6 && si == null; i++) {
             try {
                 si = StreamInfo.getInfo(url);
             } catch (Exception e) {
@@ -40,7 +40,7 @@ final class Streams {
                 String m = String.valueOf(e);
                 if (!(m.contains("SignInConfirmNotBot") || m.contains("not a bot") || m.contains("LOGIN_REQUIRED"))) throw e;
                 Net.CLIENT.connectionPool().evictAll();
-                Thread.sleep(500L * (i + 1));
+                Thread.sleep(400L + 300L * i);
             }
         }
         if (si == null) throw last;

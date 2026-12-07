@@ -18,21 +18,35 @@ public final class Auth {
 
     private static SharedPreferences sp(Context c) { return c.getSharedPreferences("auth", Context.MODE_PRIVATE); }
     public static String cookie(Context c) { return sp(c).getString("cookie", ""); }
+    private static String lastRecQ = ""; private static long lastRecAt;
+
     /**
-     * Catat pencarian ke riwayat akun Google dengan meniru kunjungan browser ke halaman hasil
-     * (server mencatat saat melayani halaman itu). Isi halaman tidak dibaca/diunduh (hemat kuota).
+     * Catat pencarian ke riwayat akun Google: muat halaman hasil pencarian YouTube di WebView tersembunyi
+     * dengan sesi login (sama seperti browser), lalu hentikan setelah beberapa detik. Gambar diblokir
+     * untuk menghemat kuota. Pencarian yang sama dalam 60 detik tidak dicatat ulang.
      */
     public static void recordSearch(Context c, String q) {
         if (!loggedIn(c) || q == null || q.trim().isEmpty()) return;
-        new Thread(() -> {
+        long now = System.currentTimeMillis();
+        if (q.equals(lastRecQ) && now - lastRecAt < 60_000) return;
+        lastRecQ = q; lastRecAt = now;
+        final Context app = c.getApplicationContext();
+        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        main.post(() -> {
             try {
-                Request r = new Request.Builder()
-                        .url("https://www.youtube.com/results?hl=id&search_query=" + java.net.URLEncoder.encode(q, "UTF-8"))
-                        .header("User-Agent", Net.UA).header("Cookie", cookie(c))
-                        .header("Referer", "https://www.youtube.com/").build();
-                try (Response res = Net.CLIENT.newCall(r).execute()) { /* header saja */ }
+                android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                for (String kv : cookie(app).split(";\\s*"))
+                    if (kv.contains("=")) cm.setCookie("https://www.youtube.com", kv + "; Domain=.youtube.com; Path=/; Secure");
+                cm.flush();
+                final android.webkit.WebView wv = new android.webkit.WebView(app);
+                android.webkit.WebSettings ws = wv.getSettings();
+                ws.setJavaScriptEnabled(true); ws.setDomStorageEnabled(true); ws.setBlockNetworkImage(true);
+                wv.setWebViewClient(new android.webkit.WebViewClient());
+                wv.loadUrl("https://m.youtube.com/results?search_query=" + java.net.URLEncoder.encode(q, "UTF-8"));
+                main.postDelayed(() -> { try { wv.stopLoading(); wv.destroy(); } catch (Throwable ignored) { } }, 6000);
             } catch (Throwable ignored) { }
-        }).start();
+        });
     }
 
     public static boolean loggedIn(Context c) { return cookie(c).contains("APISID"); }
