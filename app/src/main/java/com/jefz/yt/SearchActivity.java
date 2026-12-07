@@ -80,21 +80,27 @@ public class SearchActivity extends Activity {
         sl.setDivider(null);
         sa = new BaseAdapter() {
             public int getCount() { return sugg.size(); }
-            public Object getItem(int i) { return sugg.get(i); }
+            public Object getItem(int i) { return i < sugg.size() ? sugg.get(i) : ""; }
             public long getItemId(int i) { return i; }
             public View getView(int i, View cv, ViewGroup g) {
                 TextView t = new TextView(SearchActivity.this);
-                t.setText(sugg.get(i)); t.setTextColor(JTheme.text()); t.setTextSize(16);
+                final String sg = i < sugg.size() ? sugg.get(i) : "";
+                t.setText(sg); t.setTextColor(JTheme.text()); t.setTextSize(16);
                 t.setPadding(p, Math.round(14 * d), p, Math.round(14 * d));
                 t.setCompoundDrawablePadding(Math.round(16 * d));
                 t.setGravity(Gravity.CENTER_VERTICAL);
-                t.setCompoundDrawablesWithIntrinsicBounds(hist.contains(sugg.get(i)) ? R.drawable.ic_history : R.drawable.ic_search, 0, 0, 0);
+                t.setCompoundDrawablesWithIntrinsicBounds(hist.contains(sg) ? R.drawable.ic_history : R.drawable.ic_search, 0, 0, 0);
                 t.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(JTheme.sub()));
                 return t;
             }
         };
         sl.setAdapter(sa);
-        sl.setOnItemClickListener((pp, v, i, id) -> { q.setText(sugg.get(i)); q.setSelection(q.length()); go(sugg.get(i)); });
+        sl.setOnItemClickListener((pp, v, i, id) -> {
+            // setText memicu pembaruan daftar saran (sugg jadi kosong): ambil teksnya DULU
+            if (i < 0 || i >= sugg.size()) return;
+            final String s = sugg.get(i);
+            q.setText(s); q.setSelection(q.length()); go(s);
+        });
         body.addView(sl, new FrameLayout.LayoutParams(-1, -1));
         fl = new FeedList(this, d);
         fl.lv.setPadding(0, p, 0, p);
